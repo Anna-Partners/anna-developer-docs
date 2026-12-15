@@ -1,0 +1,12 @@
+# Machine-checkable claims for docs/apps/app-ui-terminal.md.
+# ui.host_api.terminal and terminal.* need @anna-ai/app-schema >= 0.40.0.
+# write / resize / ack / detach are handled by the host page and are not
+# dispatcher methods, so they are not listed here.
+host_api_methods:
+  - terminal.targets
+  - terminal.list
+  - terminal.open
+  - terminal.attach
+  - terminal.close
+ui_manifest_fields:
+  - host_api

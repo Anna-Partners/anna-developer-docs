@@ -4,7 +4,7 @@ description: "Call llm.complete and run a multi-turn agent session from inside y
 section: apps
 slug: llm-and-agent
 order: 16
-updated: 2026-11-20
+updated: 2026-12-09
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -220,7 +220,7 @@ const sess = await window.anna.agent.session({
 const stream = sess.run({ content: "Find me 3 lunch options nearby" });
 for await (const frame of stream) {
   // Status frames carry frame.event ∈ "queued" | "started" | "keepalive"
-  //   | "run_meta" | "error" | "end". Token frames are tagged
+  //   | "run_meta" | "context" | "error" | "end". Token frames are tagged
   //   frame.event === "sse" and carry an OpenAI-style chunk.
   if (frame.event === "sse") {
     const delta = frame.choices?.[0]?.delta;
@@ -269,6 +269,24 @@ Rules and semantics:
   `errorCode: "APP_MODEL_NOT_VISION_CAPABLE"`. Combine with per-run
   `modelPreferences` (e.g. `{ hints: [{ name: "gemini" }] }`) to pick a
   vision model. There is **no** silent fallback to `analyze_image`.
+- **Know before you send.** `anna.llm.catalog({ serviceType: "text" })` lists
+  the text models with what a model picker needs:
+
+  ```js
+  const { models } = await anna.llm.catalog({ serviceType: "text" });
+  // models[].modelName, displayName
+  // models[].isUserPreferred             → the user's own model: what a call without modelPreferences runs on
+  // models[].capabilities.supportsVision → the very test a run with images must pass
+  // models[].capabilities                → { contextLength, maxOutputTokens, supportsFunctionCalling,
+  //                                          supportsStructuredOutput, thinking }   (thinking: §3.2b)
+  // models[].pricing                     → { unit: "per_million_tokens", inputCU, outputCU,
+  //                                          costMultiplier }   // the ×N the platform shows next to a model
+  ```
+
+  Refuse an image for a model whose `supportsVision` is `false` instead of
+  letting the run fail. `costMultiplier`, a `supportsVision` that matches the
+  run's own check, and an `isUserPreferred` that names the user's model are
+  from host 1.1.0-beta.255.
 - The same field works on the plugin path: `session.run(content,
   attachments=[...])` in the Python `executa_sdk`, and in the raw
   `POST /copilot/app/agent` body.
@@ -295,6 +313,41 @@ A session is alive while **both** hold:
    complete: 1 h by default). Activity cannot extend a session past this.
 
 `expiresAt = min(now + idleTtl, createdAt + maxLifetime)`.
+
+**Persistent sessions** (SDK ≥ 0.34.0). A session the user comes back to —
+a project, a long-running task — is created with `persistent: true`:
+
+```js
+const sess = await window.anna.agent.session({ submode: "auto", persistent: true });
+sess.persistent;   // true
+```
+
+| | default | `persistent: true` |
+|---|---|---|
+| Idle window | 30 minutes | **30 days** |
+| Hard cap | 24 hours | **none** |
+| Sliding, `refresh()`, `delete()`, token lifecycle | — | the same |
+
+A persistent session lives as long as it is used at least once every 30
+days; `delete()` it when its owner is done. Only agent sessions can be
+persistent. A host that predates the option would silently create an
+ordinary 24-hour session, so the SDK checks the reply, deletes the session
+and rejects with `not_supported` instead.
+
+Every agent session — persistent or not — manages its own context. The
+context is append-only: what was sent to the model is sent again unchanged,
+with the new steps after it, so each provider's automatic prompt caching hits
+on the unchanged prefix (the platform places no cache markers of its own).
+Only when the request approaches the model's context window is it compacted:
+the older part is summarized (the same compaction the user's own
+conversations get) and the recent part is kept as it was. A tool call that
+was cut short by an interrupted run is repaired before the next one. This
+also happens **inside** one run: a run of hundreds of tool calls is compacted
+as it goes, and the user message that started it is always sent as it was
+written. A long session does not end in a context-length error. The point of
+compaction is a share of the model's window — see
+[§3.7](#37-context-usage-the-context-and-compacting-frames) for how to watch
+it.
 
 When a session crosses either deadline it is **expired**. Expired sessions
 no longer count toward your concurrency/quota (the host reaps them
@@ -336,6 +389,149 @@ for (const s of sessions) {
 Use it to rebuild UI after losing in-memory handles (multi-tab, reload), or
 to clean up leftovers via `refresh`/`delete`.
 
+
+### 3.07 Custom tools — your app's own functions as tools
+
+> Host ≥ 1.1.0-beta.250 / `@anna-ai/app-schema` ≥ 0.40.0 /
+> `@anna-ai/app-runtime` ≥ 0.33.0 (forum #541).
+
+Platform tools (§1.1) run on the platform or on the user's agent. A **custom
+tool** runs in your page: you describe it when you create the session, the
+model decides when to call it, and the SDK runs your handler and hands the
+result back. The host continues **the same run** — there is no tool loop in
+your code.
+
+```js
+const session = await window.anna.agent.session({
+  submode: "auto",
+  tools: [
+    {
+      name: "replace_text",
+      description: "Replace every occurrence of an exact substring in the document.",
+      inputSchema: {
+        type: "object",
+        properties: { find: { type: "string" }, replace: { type: "string" } },
+        required: ["find", "replace"],
+        additionalProperties: false,
+      },
+    },
+  ],
+  toolHandlers: {
+    replace_text: ({ find, replace }, { callId, name }) =>
+      `Replaced ${documentService.replaceAll(find, replace)} occurrence(s).`,
+  },
+});
+
+for await (const frame of session.run({ content: "Fix the typos." })) {
+  // tokens and progress frames, as with any agent session
+}
+```
+
+- **`tools`** is plain JSON and goes to the host. It is what the model sees:
+  `name`, `description` and an `inputSchema` (JSON Schema, top-level
+  `type: "object"`; omit it for a tool with no arguments).
+- **`toolHandlers`** stays in the page. `handler(args, { callId, name })` may
+  be sync or async.
+
+Custom tools need no manifest entry and no user consent: they run inside your
+own page and can do nothing your page could not already do. They are listed
+after the platform tools in `granted_tools` and work alongside them.
+
+**What a handler may return**
+
+| Handler does | The model receives |
+|---|---|
+| returns a string | that text |
+| returns `{ content, attachments }` | the text, plus the images as visual input |
+| returns any other value | its JSON |
+| throws, or the tool has no handler | the error message, as a failed call — the model can correct itself and retry |
+
+`attachments` has the same shape and limits as `session.run({ attachments })`
+(§3.0a): `{ type: "image/png", url }` or `{ type, data: "<base64>" }`. A model
+without vision gets the text plus a note that the images were omitted.
+
+**Frames of one call**
+
+| Frame | Meaning |
+|---|---|
+| `{ event: "sse" }` with `delta.tool_start { id, name, input }` | the model picked a tool |
+| `{ event: "tool_call", call_id, name, arguments, timeout_ms }` | the call was dispatched to your app — the SDK is running the handler |
+| `{ event: "sse" }` with `delta.tool_end { id, name, output, is_error? }` | the host has the result, or the failure |
+
+`call_id` equals the `id` of the matching `tool_start` and `tool_end`; their
+relative order with `tool_call` is not guaranteed. Parallel calls each get
+their own set. The frames still reach your `for await` loop, so you can draw
+progress from them.
+
+**How a call ends**
+
+| Situation | The model sees | Your run sees |
+|---|---|---|
+| handler returns | the result | `tool_end` |
+| handler throws | the error message | `tool_end { is_error: true }` |
+| arguments do not match `inputSchema` | the validation error — **your handler is not called** | `tool_end { is_error: true }`, no `tool_call` frame |
+| nothing answers within `timeout_ms` (120 s: page closed, handler hung) | `tool '<name>' timed out…` | `tool_end { is_error: true }` |
+| `session.cancel()` / `session.delete()` | — (the run stops) | `task_cancelled` |
+
+A call always ends, and the run goes on.
+
+**Things to know**
+
+- **Handlers run when the frame arrives**, exactly once per `call_id`,
+  whether or not you iterate the run. Parallel calls run concurrently — make
+  handlers safe for that.
+- **The tool set is fixed when the session is created.** For other tools,
+  create another session. One run can narrow the set by name with
+  `session.run({ allowed_tools: [...] })`; `quotaCaps.allowed_tools` at
+  create time only filters platform tools.
+- **After a reload**, re-bind handlers to the same session — the definitions
+  are stored with it: `anna.agent.session.attach(uuid, { toolHandlers })`.
+  Calls that were in flight when the page went away time out; the run ends
+  normally.
+- **Without `toolHandlers`**, handle `tool_call` frames yourself and answer
+  with the raw method `agent.session.tool_result`:
+
+  ```js
+  await window.anna.agent.session.toolResult({
+    app_session_uuid: session.app_session_uuid,
+    call_id: frame.call_id,
+    content: "1: Hello\n2: World",   // the error message when is_error is true
+    // attachments: [{ type: "image/png", data: "<base64>" }],
+    // is_error: true,
+  });
+  // → { accepted: true, truncated: false }
+  ```
+
+  The first answer wins. Answering a call that already ended (answered,
+  timed out, cancelled) rejects with code `tool_call_not_pending` — ignore it.
+- **Older hosts.** A host that predates this feature ignores `tools`.
+  `anna.agent.session()` detects that (`granted_tools` lacks your tool names),
+  deletes the session and rejects with code `not_supported` — it never leaves
+  you with a tool-less agent that makes results up. An SDK older than 0.33.0
+  fails with `DataCloneError` when given `toolHandlers`.
+
+**Limits**
+
+| What | Limit |
+|---|---|
+| `name` | `^[A-Za-z][A-Za-z0-9_]{0,63}$`, unique in the session, not the name of a platform tool |
+| `description` | 1–1 024 characters; the same reserved markers as a system prompt are rejected |
+| `inputSchema` | valid JSON Schema (2020-12) with top-level `type: "object"`. `pattern` is passed to the model but not enforced by the host; `patternProperties` is rejected; `$ref` resolves inside the schema only |
+| all definitions together | 32 KB serialized — they are sent with every model call |
+| unknown keys in a definition | rejected |
+| arguments of one call | 48 KB — larger calls fail back to the model without reaching your handler |
+| result `content` | 50 000 characters; longer is truncated (`truncated: true`), not rejected |
+| images | 6 per result, and 6 shown to the model per turn |
+| where | agent sessions (`anna.agent.session`, or an Executa's `agent/session.create` — see [Session tools](/developers/tools/executa-agent#session-tools)). Not available for `anna.llm.*` or durable conversations (`anna.conversation.*`) |
+
+A definition that breaks a rule fails the create with `-32004 invalid
+request`; the message names the offending item (`tools[2].name …`). There is
+no cap on the number of tools, but some model providers limit how many one
+request may carry — keep the set small.
+
+**Example**: [`anna-app-session-tools-demo`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/anna-app-session-tools-demo)
+— a small document editor whose session gets `read_document`, `replace_text`
+and `render_preview` (which returns an image).
 
 ### 3.1 Each create is a distinct session
 
@@ -458,6 +654,15 @@ thinking?: boolean | {
   when you asked for it; ignore unknown `event` values to stay forward-compatible.
 - Invalid shapes fail fast with `APP_INVALID_REQUEST` (`thinking.effort must be
   one of minimal, low, medium, high, xhigh, max`, …).
+- **A run that thinks is not silent.** On `sess.run` (and in
+  `anna.agent.onRunFrame`) the thought streams as `{ event: "sse" }` chunks
+  whose `delta` has `thinking_meta`, then `thinking` (a piece of text), then
+  `thinking_done` — all before the first `delta.content`. The arguments of a
+  tool call stream the same way before its `tool_start`:
+  `delta.tool_calls: [{ index, function: { name, arguments } }]`, the name
+  in a call's first chunk, more `arguments` in the rest. A long thought or
+  a whole file written as one argument takes minutes; draw progress from
+  these chunks instead of leaving the user with a spinner.
 
 **Detecting "reasoning ate the budget"** — the programmatic rule, worth a
 retry with `thinking: false` or a larger `maxTokens`:
@@ -512,8 +717,9 @@ for (;;) {
 ```
 
 Wire methods: `agent.session.run.status` and `agent.session.frames`. Both
-are read-only and consume no quota. Status is queryable for ~1h after
-enqueue; frame archive window is ~1h. `agent.session.frames` shares a
+are read-only and consume no quota. Status is queryable for as long as a run
+may last plus an hour (5 hours); frames are archived for 30 minutes, up to
+20 000 per run — a replay window, not a limit on the run. `agent.session.frames` shares a
 30/min/user rate limit with the host's own recovery machinery — back off on
 `rate_limited`.
 
@@ -534,6 +740,127 @@ Recommended client timeouts on top of that:
 And when a timeout DOES fire: check `runStatus` first, then either resume
 via `frames` (status `completed`/`running`) or re-run (status
 `failed`/`cancelled`) — never re-run blind.
+
+### 3.5 How long a run may go on
+
+A run is bounded by the user's quota, by `cancel`, and by these:
+
+| Limit | Value | When it is reached |
+|---|---|---|
+| Wall clock | 4 hours | The run ends with an `error` frame, `code: "timeout"` |
+| Steps (`recursion_limit`) | the user's own agent setting (200 by default); a larger value you pass is honored up to 10 000 | The run ends with `code: "recursion_limit"` |
+| One custom-tool call | 120 seconds | The tool call fails; the run continues |
+| One frame | 64 KiB — so custom-tool arguments are at most 48 KB | The call is rejected |
+| A tool result | 50 000 characters | Truncated |
+| Concurrent runs per user | 10 | Further runs wait in the queue; one that waits 120 seconds ends with `code: "queue_timeout"` |
+
+A run that hits the wall clock or the step limit has not lost its work: the
+session keeps everything up to that point. Start another run on the same
+session ("continue") to carry on.
+
+### 3.6 Follow runs your window did not start — `anna.agent.onRunFrame`
+
+A run belongs to a session, not to a window. When one of your App's
+**Executas** runs a session — a background task that keeps going while the
+window is closed — your windows can follow it live (SDK ≥ 0.34.0):
+
+```js
+const off = window.anna.agent.onRunFrame(({ appSessionUuid, runId, streamId, seq, frame, done }) => {
+  // `frame` has the same shape as the frames `sess.run()` iterates.
+  if (frame?.event === "sse") render(appSessionUuid, frame.choices?.[0]?.delta);
+  if (done) finished(appSessionUuid, runId);
+});
+// later: off();
+```
+
+- It delivers the frames of runs in **this App's sessions that no window
+  started** — to every open window of the App, for the same user. Runs your
+  window started with `sess.run()` keep arriving on their own stream and are
+  not repeated here.
+- **Expect a replay.** A window that opens in the middle of a run first
+  receives the run's archived frames (up to 30 minutes back), in order, then
+  the live ones. Build state from the frames; do not assume the first frame
+  you see is the first of the run.
+- **Frames are a live view, not a record.** Nothing is delivered while no
+  window is open, and the archive is bounded. Keep the authoritative record
+  where the run is driven — in the Executa — and use frames to draw what that
+  record does not have yet. Fall back to asking the Executa when no frame has
+  arrived for a few seconds.
+- On a host page that predates it, `anna.agent.onRunFrame` is `undefined`.
+
+### 3.7 Context usage — the `context` and `compacting` frames
+
+The model's context lives on the platform: your App does not see how large
+the model's window is, how much of it a call used, or when older steps were
+summarized. After **every model call** of an agent run the host therefore
+sends one `context` frame, on `sess.run()`'s stream and on `onRunFrame`
+alike:
+
+```json
+{
+  "event": "context",
+  "call": 101,
+  "model": "…",
+  "window": 1048576,
+  "usage":    { "input_tokens": 61240, "output_tokens": 1222, "cache_read_tokens": 3461, "cache_write_tokens": 0, "credits": 71.4 },
+  "estimate": { "total": 62933, "system_prompt": 3400, "tools": 3633, "summary": 900, "history": 40000, "current_turn": 15000 },
+  "budget":   { "output": 104857, "system_prompt": 52428, "tools": 104857, "current_turn": 104857, "keep": 209715, "compact_at": 786432 },
+  "messages": { "stored": 200, "stored_tokens": 88000, "stored_limit": 2000, "sent": 84 },
+  "summary": "reused",
+  "totals":   { "calls": 101, "input_tokens": 5000000, "output_tokens": 200000, "cache_read_tokens": 349561, "cache_write_tokens": 6922, "credits": 5120.37 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `call` | Model calls so far in this run |
+| `window` | The model's context window, in tokens (`null` when the model's configuration does not say) |
+| `usage` | What the **provider** counted for this call. `input_tokens` is what the model actually read. `credits` is what the user was charged for the call, in the platform's credits — the summary written just before it (`summary: "created"`) included |
+| `estimate` | The platform's own estimate of the request it sent, by part. Rough: use it for proportions, and `usage` for the total |
+| `budget` | The platform's budgets, each a share of `window`. When `estimate.total` exceeds `compact_at` (75% of the window by default), the older history is summarized and about `keep` (20%) of the recent history is kept as it was. A model with a one-million-token window is compacted at about 786 000 tokens, one with 128 000 at 96 000 |
+| `messages` | The session as stored (`stored`, `stored_tokens`; at most `stored_limit` messages are kept) and how many messages were sent |
+| `summary` | `"created"`: older steps were summarized in this call. `"reused"`: an earlier summary stands in for them. `null`: nothing has been summarized |
+| `summary_reason` | Only with `summary: "created"`. `"size"`: `estimate.total` passed `compact_at`. `"messages"`: the session held close to `stored_limit` messages |
+| `totals` | Sums over the model calls of this run; `totals.credits` is what the run has cost so far |
+
+Show the three sizes together — `window`, `usage.input_tokens` and
+`budget.compact_at` — when you show any of them: they say how full the
+window is and how far the run is from being compacted.
+
+- `estimate`, `budget`, `messages` and `summary` are absent when the host
+  could not compute them for a call; `usage` and `totals` are always there.
+- A `usage.input_tokens` far below `estimate.total` means the provider did
+  not read everything that was sent.
+- `usage.cache_read_tokens` is what the provider served from its cache.
+  Between two compactions the request only grows at its end, so on providers
+  that cache automatically most of the input of every call after the first
+  is read from cache.
+- `credits` is the amount charged when the call ended. Where a provider
+  reports its real cost afterwards the ledger is adjusted later, and that
+  adjustment is not in any frame; a user who brings their own key is charged
+  `0`. To show what one task cost, add up `usage.credits` over its calls —
+  a task that spans several runs (a resumed one) is then counted whole.
+  `credits` is new in host 1.1.0-beta.255 and absent before it.
+- The frame is new in host 1.1.0-beta.254. Older hosts do not send it;
+  treat frames with an `event` you do not know as ones to skip.
+- Host 1.1.0-beta.255 renamed the budget fields: `history_limit` (a limit on
+  the history alone, the same for every model) became `compact_at` (a limit
+  on the whole request, a share of the window), `history_window` became
+  `keep`, and `budget.summary` is gone. `summary_reason` is new.
+
+Writing the summary is a model call of its own: seconds, sometimes tens of
+seconds, in which the run produces nothing. Just before it starts the host
+sends a `compacting` frame:
+
+```json
+{ "event": "compacting", "reason": "size" }
+```
+
+`reason` is `"size"` or `"messages"`, as in `summary_reason`. Show the user
+that the earlier part of the conversation is being tidied up, and take the
+note down when the next text or tool frame arrives. Nothing about it is
+stored: it is not in the session's history, and a window that opens later is
+not told. The frame is new in host 1.1.0-beta.255.
 
 
 ---
@@ -587,6 +914,7 @@ For local dev see [local-dev-llm.md](local-dev-llm.md).
 | `APP_SESSION_EXPIRED` | `-32017` | 410 | Session crossed its idle or hard deadline. Create a new session. |
 | `APP_SESSION_TOKEN_EXPIRED` | `-32018` | 401 | The capability token lapsed but the session is alive. Call `refresh()` (or just retry — `run`/`cancel`/`delete` self-heal the token). |
 | `APP_SESSION_REVOKED` | `-32011` | 410 | Session was deleted/revoked. Create a new one. |
+| `APP_TOOL_CALL_NOT_PENDING` | `-32021` | 409 | `tool_result` for a call that already ended (§3.07). Ignore it. The iframe SDK reports it as code `tool_call_not_pending`. |
 
 Branch on `error.name` (the stable string), not the numeric code.
 
@@ -598,9 +926,11 @@ Branch on `error.name` (the stable string), not the numeric code.
 |---|---|
 | `anna.llm.complete(req)` | `POST /api/v1/copilot/app/complete` |
 | `anna.llm.catalog({serviceType?})` | `/runtime/rpc` only (dispatcher `llm.catalog`, no standalone HTTP route) — see [App UI Media](/developers/apps/app-ui-media#discover-before-you-call) |
-| `anna.agent.session({...})` | `POST /api/v1/copilot/app/sessions` |
+| `anna.agent.session({..., persistent?})` | `POST /api/v1/copilot/app/sessions` |
+| `anna.agent.onRunFrame(fn)` | — (frames of Executa-started runs, pushed over the realtime channel) |
 | `sess.run({content, maxTokens?, thinking?})` | `POST /api/v1/copilot/app/agent` (SSE) |
 | `sess.cancel(runId)` | `POST /api/v1/copilot/app/agent/cancel` |
+| `anna.agent.session.toolResult({...})` | `POST /api/v1/copilot/app/agent/tool_result` |
 | `sess.refresh()` | `POST /api/v1/copilot/app/sessions/{uuid}/refresh` |
 | `sess.delete()` | `DELETE /api/v1/copilot/app/sessions/{uuid}` |
 | `anna.agent.list({...})` | `GET /api/v1/copilot/app/sessions` |
@@ -690,6 +1020,16 @@ with `attach`. Those sessions resolve your App's `ui.host_api.agent.tools`
 declaration (§1.1) — they no longer inherit the conversation's tools, so declare
 what they need. See
 [Session ownership](/developers/tools/executa-agent#session-ownership).
+
+**Custom tools from an Executa**: an Executa gives its session tools the same
+way a page does (§3.07) — `agent.create(tools=..., tool_handlers=...)` — and
+the handlers run in the plugin process. The `tool_call` frame arrives as an
+`agent/session.frame` notification and is answered with
+`agent/session.tool_result`. Handlers belong to whoever starts the run: a
+plugin continuing a session your page created passes its own with
+`agent.attach(uuid, tool_handlers=...)`, and a page running a session the
+plugin created needs its own `toolHandlers`. See
+[Session tools](/developers/tools/executa-agent#session-tools).
 
 **Manifest**: nothing to declare for access — every installed, enabled Executa
 receives a `sampling_token` on each invoke. Live frames, `attach` and `catalog`

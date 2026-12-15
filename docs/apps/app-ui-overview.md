@@ -4,7 +4,7 @@ description: "How Anna Apps render an interactive sandboxed window on the dashbo
 section: apps
 slug: app-ui-overview
 order: 9
-updated: 2026-11-27
+updated: 2026-12-15
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -114,19 +114,19 @@ Closing **≠** refreshing. Only an explicit user `×` or `close_app_view` flips
 
 ## Security baseline
 
-- iframe runs in a `<iframe sandbox>` (no `allow-same-origin` in the spec; the SDK itself talks only via `postMessage`).
+- iframe runs in a `<iframe sandbox>`; the SDK itself talks only via `postMessage`. Where per-app origins are enabled, the bundle is served from the app's own origin, cross-origin to the host page and to other apps — see [Bundle origin](/developers/apps/app-ui-bundle#bundle-origin).
 - Every request from iframe → backend carries a short-TTL (120s) JWT bound to `(window_uuid, user_id, app_id, version_id)`. The Host Bridge auto-refreshes it.
 - Asset responses include a per-bundle `Content-Security-Policy` (default `default-src 'none'`, `frame-ancestors 'self'`, `script-src 'self'`, …) plus `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` locking off camera/mic/geolocation.
-- Every Host API method is available to an installed, enabled App — installing is the consent, the user's CU quota is the usage gate. The only manifest-driven checks are the five [capability declarations](/developers/apps/app-manifest#capability-declarations) (`credentials` providers, public `share` links, durable `conversation`s, cross-app `storage.scopes`, local-device `agent.tools`); a call outside them is refused — `permission_denied`, or `share_not_declared` / `conversation_not_declared` for those two namespaces.
+- Every Host API method is available to an installed, enabled App — installing is the consent, the user's CU quota is the usage gate. The only manifest-driven checks are the eight [capability declarations](/developers/apps/app-manifest#capability-declarations) (`credentials` providers, public `share` links, durable `conversation`s, cross-user `peers` messaging, an interactive `terminal`, port `preview`, cross-app `storage.scopes`, local-device `agent.tools`); a call outside them is refused — `permission_denied`, or `share_not_declared` / `conversation_not_declared` / `peers_not_declared` / `terminal_not_declared` / `preview_not_declared` for those five namespaces.
 
 ## Where to next
 
 Build it in this order:
 
-1. [App UI Manifest](/developers/apps/app-ui-manifest) — declare `ui.bundle`, `ui.views` (and `ui.host_api.credentials` / `share` / `conversation` / `agent.tools` if you need them).
+1. [App UI Manifest](/developers/apps/app-ui-manifest) — declare `ui.bundle`, `ui.views` (and `ui.host_api.credentials` / `share` / `conversation` / `peers` / `terminal` / `preview` / `agent.tools` if you need them).
 2. [App UI Bundle Pipeline](/developers/apps/app-ui-bundle) — upload your static SPA via `bundle/init` → file PUT → `bundle/finalize`.
 3. [App UI SDK](/developers/apps/app-ui-sdk) — wire `AnnaAppRuntime.connect()` inside your `index.html`.
 4. [App UI Host API](/developers/apps/app-ui-host-api) — full RPC namespace reference.
 5. [App UI Windows](/developers/apps/app-ui-windows) — window lifecycle, persistence, multi-device sync, dock, sizing.
 6. [App UI LLM Integration](/developers/apps/app-ui-llm) — `open_app_view` / `update_app_view` / `close_app_view`, SSE events, chat ↔ window patterns.
-7. Optional surfaces: [Public share links](/developers/apps/app-public-share) (`share.*`) and [Durable conversations](/developers/apps/app-ui-conversation) (`conversation.*`).
+7. Optional surfaces: [Public share links](/developers/apps/app-public-share) (`share.*`), [Durable conversations](/developers/apps/app-ui-conversation) (`conversation.*`), [Cross-user messaging](/developers/apps/app-ui-peers) (`peers.*`), [Interactive terminal](/developers/apps/app-ui-terminal) (`terminal.*`) and [Port preview](/developers/apps/app-ui-preview) (`preview.*`).

@@ -4,14 +4,14 @@ description: "RPC namespaces and methods your iframe can call on the host, with 
 section: apps
 slug: app-ui-host-api
 order: 14
-updated: 2026-11-27
+updated: 2026-12-15
 estimated_minutes: 6
 category: "App UI"
 ---
 
 Every call from your iframe goes through `postMessage → Host Bridge → POST /api/v1/anna-apps/runtime/rpc → anna_app_rpc_dispatcher.dispatch`. The dispatcher authenticates the call — `decode_window_token(t)` against the JWT bound to `(window_uuid, user_id, app_id, version_id)` (TTL 120s, audience `anna-app-window`) — then dispatches to the namespace handler.
 
-**There is no method-level ACL and no per-app user grant.** Every method below is available to an installed, enabled App; the user's CU quota is the only usage gate. The only manifest-driven checks are the five [capability declarations](/developers/apps/app-manifest#capability-declarations): `credentials.*` for undeclared providers, `share.*` without `ui.host_api.share: true`, `conversation.*` without `ui.host_api.conversation: true`, `storage.*` / `files.*` for undeclared cross-app scopes, and `tools.invoke` for an Executa outside `required_executas` / `optional_executas` all fail with `permission_denied` (or `share_not_declared` / `conversation_not_declared` for those two namespaces). Any failure returns `{ ok: false, error: { code, message, details? } }`.
+**There is no method-level ACL and no per-app user grant.** Every method below is available to an installed, enabled App; the user's CU quota is the only usage gate. The only manifest-driven checks are the eight [capability declarations](/developers/apps/app-manifest#capability-declarations): `credentials.*` for undeclared providers, `storage.*` / `files.*` for undeclared cross-app scopes, and `tools.invoke` for an Executa outside `required_executas` / `optional_executas` fail with `permission_denied`; `share.*`, `conversation.*`, `peers.*`, `terminal.*` and `preview.*` without their `ui.host_api.<name>: true` fail with `<name>_not_declared`. Any failure returns `{ ok: false, error: { code, message, details? } }`.
 
 ## RPC envelope
 
@@ -302,10 +302,14 @@ for (const job of jobs) {
 
 Durable conversations with the user's memory, persisted history and full agent, isolated per App. Requires `ui.host_api.conversation: true` in the manifest. Methods: `conversation.list` / `conversation.create` / `conversation.update` / `conversation.delete` / `conversation.messages` / `conversation.send` / `conversation.status` / `conversation.cancel` / `conversation.modify` / `conversation.options`. Full guide: [Durable conversations](/developers/apps/app-ui-conversation).
 
+### `peers`
+
+Cross-user messaging: one user's copy of your App exchanges opaque events with another user's copy, with consent, blocking and gapless ordering, isolated per App. Requires `ui.host_api.peers: true` in the manifest. Methods: `peers.me` / `peers.lookup` / `peers.keys.publish` / `peers.channel.open` / `peers.channel.list` / `peers.channel.respond` / `peers.channel.leave` / `peers.channel.append` / `peers.channel.read` / `peers.block` / `peers.report`, and `peers.blob.create` / `peers.blob.url` for attachments up to 20 MiB (dispatcher ≥ 0.38.0). A deployment that has not enabled it answers `not_implemented`. Full guide: [Cross-user messaging](/developers/apps/app-ui-peers).
+
 | method | status | args | result |
 |---|---|---|---|
-| `list` | ✅ | `{}` | `{ conversations: Conversation[] }` — ensures the default conversation exists |
-| `create` | ✅ | `{ name?, zen?, override_model? }` | `Conversation` |
+| `list` | ✅ | `{}` | `{ conversations: Conversation[] }` — may be empty; nothing is created for you |
+| `create` | ✅ | `{ name?, override_model?, tools_disabled? }` | `Conversation` — `zen` is deprecated and ignored |
 | `update` | ✅ | `{ conversation_uuid, name?, is_pinned?, override_model?, thinking?, pinned_agent_id?, pinned_mentions? }` | `Conversation` |
 | `delete` | ✅ | `{ conversation_uuid }` | `{ deleted: true }` |
 | `messages` | ✅ | `{ conversation_uuid, limit?, after_id? }` | `{ messages, … }` — persisted history |
@@ -314,6 +318,28 @@ Durable conversations with the user's memory, persisted history and full agent, 
 | `cancel` | ✅ | `{ conversation_uuid, task_id, reason? }` | Stops the running task |
 | `modify` | ✅ | `{ conversation_uuid, task_id, instruction }` | Sends a correction to the running task |
 | `options` | ✅ | `{}` | `{ models, executas, agents, settings }` |
+
+### `terminal`
+
+Interactive shell sessions in a pseudo-terminal on the user's own Agent (local or Cloud). Requires `ui.host_api.terminal: true` in the manifest and dispatcher ≥ 0.39.0. Use the SDK's `anna.terminal` rather than the wire methods: session input, output, resize and flow control are relayed by the host page straight to the Agent and are not Host API calls. Hosts without the realtime channel answer `not_supported`; `anna-app dev` answers `not_implemented`. Full guide: [Interactive terminal](/developers/apps/app-ui-terminal).
+
+| method | status | args | result |
+|---|---|---|---|
+| `terminal.targets` | ✅ | `{}` | `{ agents, default_client_id, sandbox_enabled }` — never wakes a Cloud Agent |
+| `terminal.list` | ✅ | `{ client_id }` | `{ state, sessions }` — never wakes a Cloud Agent |
+| `terminal.open` | ✅ | `{ client_id, cols, rows, cwd? }` | Session info. Wakes a suspended Cloud Agent |
+| `terminal.attach` | ✅ | `{ client_id, sid, cols, rows }` | Session info. Takes the session over from its previous viewer |
+| `terminal.close` | ✅ | `{ client_id, sid? }` | `{ closed }` — without `sid`, every session on the Agent |
+
+### `preview`
+
+Serves an HTTP server listening on `localhost:<port>` of the user's own Agent (local or Cloud) to the user's own browser, under its own HTTPS origin. Requires `ui.host_api.preview: true` in the manifest and dispatcher ≥ 0.41.0. `client_id` defaults to the Agent that runs the App's Executas. Guide: [Port preview](/developers/apps/app-ui-preview).
+
+| method | status | args | result |
+|---|---|---|---|
+| `preview.open` | ✅ | `{ port, path?, client_id? }` | `{ preview_id, port, origin, auth_url, state }` — idempotent per Agent and port. Wakes a suspended Cloud Agent |
+| `preview.list` | ✅ | `{ client_id? }` | `{ state, previews }` — never wakes a Cloud Agent; call it once a minute while a preview is visible |
+| `preview.close` | ✅ | `{ preview_id?, client_id? }` | `{ closed }` — without `preview_id`, every preview on the Agent |
 
 ### `storage` (per-window `runtime_state`, or APS in nexus)
 
@@ -360,13 +386,14 @@ server-side tools need no declaration.
 
 | method | status | args | result |
 |---|---|---|---|
-| `session.create` | ✅ | `{ submode: "auto"\|"fixed", fixed_client_id? }` | `{ app_session_uuid, … }` — mints an `app_session_token` (one per submode per window) |
+| `session.create` | ✅ | `{ submode: "auto"\|"fixed", fixed_client_id?, tools?, persistent? }` | `{ app_session_uuid, … }` — mints an `app_session_token` (one per submode per window) |
 | `session.run` | ✅ | `{ content, allowed_tools? }` | streaming frames (see [LLM & Agent](/developers/apps/llm-and-agent)) |
 | `session.cancel` | ✅ | `{ run_id }` | `{}` |
 | `session.history` | ✅ | `{ limit?, before? }` | `{ messages: […] }` |
 | `session.list` | ✅ | `{ include_expired? }` | `{ sessions: […] }` |
 | `session.delete` | ✅ | `{}` | `{ deleted: true }` |
 | `session.refresh` | ✅ | `{}` | `{ … }` — re-mints the session token before expiry |
+| `session.tool_result` | ✅ | `{ app_session_uuid, call_id, content?, attachments?, is_error? }` | `{ accepted, truncated }` — answers a `tool_call` frame of a session created with `tools` (see [Custom tools](/developers/apps/llm-and-agent#307-custom-tools-your-apps-own-functions-as-tools)) |
 | `session.catalog` | ✅ | `{}` | `{ platform_tools: [{ name, description, dev_safe, risk_group, declared_in_manifest, eligible, blocked_by? }], manifest_declared: [...], declared_wildcard }` — the tool surface available to sessions of this window |
 
 ### `image`
@@ -505,7 +532,7 @@ Publish rendered static files (finalized `files.*` objects in your app's own sco
 ## What gates a call
 
 1. **Installed and enabled.** The App must be installed by the user and not disabled (`is_enabled`); otherwise the window token is not minted in the first place. Quota exhaustion surfaces as the facade's quota error, not as a permission error.
-2. **The five declarations**, enforced from the manifest projected onto the window's bound version row: `credentials.*` provider ∈ `ui.host_api.credentials`; `share.*` requires `ui.host_api.share: true` (fails with `share_not_declared`); `conversation.*` requires `ui.host_api.conversation: true` (fails with `conversation_not_declared`); `storage.*` / `files.*` cross-app scope ∈ `storage.scopes`; `tools.*` `tool_id` ∈ `required_executas` ∪ `optional_executas` (and that Executa installed and enabled). Each other failure is `permission_denied`.
+2. **The eight declarations**, enforced from the manifest projected onto the window's bound version row: `credentials.*` provider ∈ `ui.host_api.credentials`; `share.*` requires `ui.host_api.share: true` (fails with `share_not_declared`); `conversation.*` requires `ui.host_api.conversation: true` (fails with `conversation_not_declared`); `peers.*` requires `ui.host_api.peers: true` (fails with `peers_not_declared`); `terminal.*` requires `ui.host_api.terminal: true` (fails with `terminal_not_declared`); `preview.*` requires `ui.host_api.preview: true` (fails with `preview_not_declared`); `storage.*` / `files.*` cross-app scope ∈ `storage.scopes`; `tools.*` `tool_id` ∈ `required_executas` ∪ `optional_executas` (and that Executa installed and enabled). Each other failure is `permission_denied`.
 
 For **working-draft installs** (`0.0.0-draft`) the manifest is re-projected on every `anna-app apps push`, so a newly declared provider / scope / executa takes effect immediately for already-open draft windows — no reinstall needed (a newly added `required_executas` entry still needs the Executa installed, which `apps install` does).
 
@@ -527,6 +554,12 @@ For **working-draft installs** (`0.0.0-draft`) the manifest is re-projected on e
 | `not_implemented` | Method exists in the contract but is still a stub |
 | `share_not_declared` | `share.*` without `ui.host_api.share: true` in the manifest |
 | `conversation_not_declared` | `conversation.*` without `ui.host_api.conversation: true` in the manifest |
+| `peers_not_declared` | `peers.*` without `ui.host_api.peers: true` in the manifest |
+| `terminal_not_declared` | `terminal.*` without `ui.host_api.terminal: true` in the manifest |
+| `preview_not_declared` | `preview.*` without `ui.host_api.preview: true` in the manifest |
+| `forbidden` | `peers.*`: reading or writing a channel the caller has not joined |
+| `channel_unavailable` | `peers.*`: either side of the channel has blocked the other |
+| `payload_too_large` | `peers.*`: an event `body` over 64 KB, a published key over 4 KB, or an attachment over 20 MiB |
 | `share_invalid_entry` | `share.publish` `entry` not in `paths`, or not `text/html` |
 | `share_type_not_allowed` | `share.publish` file (or thumbnail) content type outside the [whitelist](/developers/apps/app-public-share#limits) |
 | `share_limit_exceeded` | Snapshot over 100 MB / 200 files / 50 MB per file, or more than 20 active publications per app |

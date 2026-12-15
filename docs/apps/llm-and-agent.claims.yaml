@@ -4,3 +4,5 @@
 host_api_methods:
   - agent.session.run.status
   - agent.session.frames
+  # Session-scoped custom tools ship in @anna-ai/app-schema >= 0.40.0 (forum #541).
+  - agent.session.tool_result

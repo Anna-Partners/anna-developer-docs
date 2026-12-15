@@ -4,7 +4,7 @@ description: "Build, smoke-test, and run a Python Executa plugin in under five m
 section: tools
 slug: executa-python
 order: 2
-updated: 2026-04-22
+updated: 2026-12-07
 estimated_minutes: 5
 ---
 
@@ -128,6 +128,18 @@ See [Publishing](/developers/tools/executa-publish) for the public Hub flow.
 
 ## 4. Where to next
 
+- **Call the model, or run an agent with tools of your own** — [Sampling](/developers/tools/executa-sampling) and [Agent Sessions](/developers/tools/executa-agent). With `executa-sdk` ≥ 0.5.0 an agent session can call functions of your plugin as [session tools](/developers/tools/executa-agent#session-tools):
+
+  ```python
+  session = await agent.create(
+      tools=[{"name": "count_words", "description": "Count the words in a text exactly.",
+              "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}},
+                              "required": ["text"], "additionalProperties": False}}],
+      tool_handlers={"count_words": lambda args, call: {"words": len(args["text"].split())}},
+  )
+  async for frame in session.run("How many words are in 'to be or not to be'?"):
+      ...
+  ```
 - **Add credentials** — [Credentials](/developers/tools/executa-credentials).
 - **Ship a single-file binary** — [Binary Distribution](/developers/tools/executa-binary).
 - **Read the full spec** — [Protocol Spec](/developers/tools/executa-protocol).

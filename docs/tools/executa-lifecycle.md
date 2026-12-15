@@ -4,7 +4,7 @@ description: "How the Agent spawns, initializes, calls, and shuts down an Execut
 section: tools
 slug: executa-lifecycle
 order: 6
-updated: 2026-11-25
+updated: 2026-12-09
 estimated_minutes: 7
 verified_runtime: "1.1.0-beta.135"
 ---
@@ -154,7 +154,7 @@ async def long_running_work():
 **When it stops**
 
 - **The user disables or uninstalls the Executa.** The next credential rotation is refused; tokens already issued stay valid for at most 30 minutes.
-- **The Agent is not running.** A Cloud Agent suspends 120 minutes after its last invoke, and background activity does not keep it awake. The process is frozen with its memory intact and continues on the next invoke.
+- **The Agent is not running.** A Cloud Agent suspends 120 minutes after its last invoke, and background activity does not keep it awake — with one exception: while an [agent run](/developers/tools/executa-agent#long-running-work) is in flight the Agent stays up, for at most 24 hours after a window of the hosting App last called the Executa. The process is frozen with its memory intact and continues on the next invoke.
 - **The process restarts** (Agent upgrade, crash). In-memory state is gone — persist what you need.
 
 When background credentials are unavailable, a reverse RPC outside an invoke fails with its family's `*_NOT_GRANTED` code. Agents that predate background execution answer the same way, so code written for it degrades cleanly.
@@ -202,4 +202,5 @@ When the Agent wants the plugin gone, it:
 - [Protocol Specification](/developers/tools/executa-protocol) — line-delimited JSON-RPC 2.0 wire format.
 - [Sampling](/developers/tools/executa-sampling) — `sampling/createMessage` reverse RPC.
 - [Persistent Storage](/developers/tools/executa-storage) — `storage/*` & `files/*` reverse RPC.
+- [Cross-User Messaging](/developers/tools/executa-peers) — `peers/*` reverse RPC.
 - [Common Pitfalls](/developers/tools/executa-pitfalls) — including the long-running-process bug.

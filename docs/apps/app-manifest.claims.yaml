@@ -4,7 +4,9 @@
 # Schema 4 (@anna-ai/app-schema >= 0.33.0): permissions / host_capabilities
 # are gone; the capability declarations are credentials / agent.tools /
 # storage.scopes (acl/capabilities.json closed vocabulary) plus the boolean
-# ui.host_api.share (>= 0.34.0) and ui.host_api.conversation (>= 0.36.0).
+# ui.host_api.share (>= 0.34.0), ui.host_api.conversation (>= 0.36.0),
+# ui.host_api.peers (>= 0.37.0), ui.host_api.terminal (>= 0.40.0) and
+# ui.host_api.preview (>= 0.41.0).
 manifest_fields:
   - schema
   - required_executas

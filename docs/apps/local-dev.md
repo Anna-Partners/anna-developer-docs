@@ -4,7 +4,7 @@ description: "Run an Anna App locally with `anna-app dev` — in-process dispatc
 section: apps
 slug: local-dev
 order: 16
-updated: 2026-11-27
+updated: 2026-12-01
 estimated_minutes: 5
 category: "Local Development & Testing"
 verified_cli: "0.1.54"
@@ -110,7 +110,7 @@ no grant simulation and nothing to toggle. Every Host API method and every
 Executa reverse-RPC token (`sampling_token`, `storage_token`, `image_token`,
 `media_token`, `upload_token`) is available locally just as it is for an
 installed App in production. The only manifest-driven checks, enforced
-identically in both places, are the five
+identically in both places, are the
 [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 - `credentials.get_token(provider)` for a provider missing from
@@ -121,6 +121,8 @@ identically in both places, are the five
 - `share.*` without `ui.host_api.share: true` → `share_not_declared`, and
   `conversation.*` without `ui.host_api.conversation: true` →
   `conversation_not_declared` (CLI ≥ 0.1.68);
+- `peers.*` without `ui.host_api.peers: true` → `peers_not_declared`
+  (CLI ≥ 0.1.70);
 - a sandbox agent session only sees the host-kit tools listed in
   `ui.host_api.agent.tools`.
 
@@ -263,6 +265,16 @@ Disable with `--no-watch` if your editor's autosave is too chatty.
   `conversation.*` is forwarded to the real platform when you are logged in
   (and replayed from fixtures with `--mock-llm`) — see
   [Durable conversations](/developers/apps/app-ui-conversation#local-development).
+- `peers.*` is forwarded to the real platform when you are logged in; the
+  channels you open are real, and hints are not delivered to the harness —
+  see [Cross-user messaging](/developers/apps/app-ui-peers#local-development).
+- `terminal.*` answers `not_implemented`: the harness has no Agent and no
+  realtime channel (and so does not check `ui.host_api.terminal` either) — see
+  [Interactive terminal](/developers/apps/app-ui-terminal#local-development).
+- `preview.*` answers `not_implemented` for the same reason (and does not
+  check `ui.host_api.preview`). On your own machine the dev server is on the
+  same host as the browser: fall back to `http://localhost:<port>` — see
+  [Port preview](/developers/apps/app-ui-preview#local-development).
 - `anna.llm.*` / `anna.agent.*` bridge to a real nexus by default (you must
   be logged in via `anna-app login`). Develop offline with `--no-llm` (calls
   return `llm_disabled`) or `--mock-llm <fixture>` (canned responses from a

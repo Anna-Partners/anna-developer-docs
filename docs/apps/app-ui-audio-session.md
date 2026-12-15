@@ -4,7 +4,7 @@ description: "Open a full-duplex voice session from your bundle — streaming AS
 section: apps
 slug: app-ui-audio-session
 order: 17
-updated: 2026-11-27
+updated: 2026-12-15
 estimated_minutes: 10
 category: "App UI"
 ---
@@ -217,9 +217,10 @@ conversation's history**.
 
 ```js
 const { conversations } = await anna.conversation.list();
+const conversation = conversations[0] ?? (await anna.conversation.create({}));
 const vs = await anna.audio.session({
   llm: "conversation",
-  conversation_uuid: conversations.find((c) => c.is_default).uuid,
+  conversation_uuid: conversation.uuid,
   language: "en",
 });
 ```

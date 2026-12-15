@@ -23,6 +23,27 @@ host_api_methods:
   - conversation.cancel
   - conversation.modify
   - conversation.options
+  - peers.me
+  - peers.lookup
+  - peers.keys.publish
+  - peers.channel.open
+  - peers.channel.list
+  - peers.channel.respond
+  - peers.channel.leave
+  - peers.channel.append
+  - peers.channel.read
+  - peers.block
+  - peers.report
+  - peers.blob.create
+  - peers.blob.url
+  - terminal.targets
+  - terminal.list
+  - terminal.open
+  - terminal.attach
+  - terminal.close
+  - preview.open
+  - preview.list
+  - preview.close
   - chat.append_artifact
   - chat.write_message
   - storage.quota

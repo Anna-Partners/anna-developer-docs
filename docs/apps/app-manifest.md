@@ -4,7 +4,7 @@ description: "The manifest JSON that declares which Executas an app bundles, how
 section: apps
 slug: app-manifest
 order: 4
-updated: 2026-11-24
+updated: 2026-12-09
 estimated_minutes: 6
 ---
 
@@ -65,19 +65,22 @@ The manifest is parsed by the `AppManifest` Pydantic model with `extra="forbid"`
 
 **Installing an App is the consent.** Every Host API namespace — `llm.*`, `image.*`, `video.*`, `music.*`, `audio.*`, `web.*`, `upload.*`, `files.*`, `storage.*` (own app scope), `chat.*`, `artifact.*`, `window.*`, `apps.*`, `tools.*` for your declared Executas, `mobile.*`, `agent.session.*` — is available to an installed, enabled App **without any manifest declaration and without a user toggle**. The App only ever spends the installing user's own CU quota, so that quota is the only usage gate; the user's controls are *disable* and *uninstall*.
 
-The manifest declares exactly the five things that touch a second principal — a third-party account, the open internet, the user's memory and main agent, data shared with the user's other apps, or the user's own machine:
+The manifest declares exactly the eight things that touch a second principal — a third-party account, the open internet, the user's memory and main agent, other users, data shared with the user's other apps, or the user's own machine (through agent tools, through a shell, or through a web server running on it):
 
 | Declaration | Where | Protects | Enforcement |
 |---|---|---|---|
 | `ui.host_api.credentials: [provider id, …]` | `ui` section | The user's **third-party accounts** (`google`, …). `credentials.list_accounts` / `credentials.get_token` only work for listed providers — and the user must also have connected that provider on the platform | Undeclared provider → iframe `permission_denied`; the Executa `credentials_token` only carries declared providers |
 | `ui.host_api.share: true` | `ui` section | The **open internet / platform reputation**: `share.*` publishes static snapshots to platform-hosted public URLs — a public-UGC abuse surface. See [Public share links](/developers/apps/app-public-share) | Undeclared → iframe `share_not_declared` |
 | `ui.host_api.conversation: true` | `ui` section | The user's **memory, persona and main agent**: `conversation.*` runs durable conversations with everything the user's own agent can do, including tools on their machine. See [Durable conversations](/developers/apps/app-ui-conversation) | Undeclared → iframe `conversation_not_declared` |
+| `ui.host_api.peers: true` | `ui` section | **Other users**: `peers.*` sends invitations and opaque events to people outside the installing user's account. See [Cross-user messaging](/developers/apps/app-ui-peers) | Undeclared → iframe `peers_not_declared` |
+| `ui.host_api.terminal: true` | `ui` section | The user's **local device**, interactively: `terminal.*` opens shell sessions on the user's Agent with the user's own privileges. See [Interactive terminal](/developers/apps/app-ui-terminal) | Undeclared → iframe `terminal_not_declared` |
+| `ui.host_api.preview: true` | `ui` section | The user's **local device**, over HTTP: `preview.*` serves a web server on `localhost` of the user's Agent to the user's own browser. See [Port preview](/developers/apps/app-ui-preview) | Undeclared → iframe `preview_not_declared` |
 | `ui.host_api.agent.tools: [tool id, …] \| ["*"]` | `ui` section | The user's **local device**: host-kit tools (`fs_*`, `exec_*`, `browser_*`) a sandbox agent session created by the App may use. `"*"` = every host-kit tool. Server-side tools (`doc_read`, `sheet_read`, `web_search`, …) never need declaring | Effective session tool set = `requested ∩ (server_side ∪ (host_kit ∩ declared))` — see [LLM & Agent](/developers/apps/llm-and-agent) |
 | `storage.scopes: { scope: mode }` | top level | **Data shared with the user's other apps**: `user` (user-wide), `app` (another app's bucket via `owner`), `tool` (an Executa's cache); mode `r` / `w` / `rw`. Your own `scope=app` bucket needs no declaration | Undeclared scope → iframe `permission_denied`; a bundled Executa's `storage_token.allowed_scopes` = `["tool"]` + `"user"` iff the Executa declares it |
 
 Plus the browser-mandated [`ui.browser_permissions`](/developers/apps/app-ui-browser-permissions) (`microphone`, `camera`, …), which is a Permissions-Policy delegation, not a platform capability — a realtime voice App declares `microphone` explicitly.
 
-Schema-4 shape with all five declarations:
+Schema-4 shape with all eight declarations:
 
 ```jsonc
 {
@@ -91,6 +94,9 @@ Schema-4 shape with all five declarations:
       "credentials": ["google"],                             // optional: third-party accounts
       "share": true,                                         // optional: public share links
       "conversation": true,                                  // optional: durable conversations
+      "peers": true,                                         // optional: cross-user messaging
+      "terminal": true,                                      // optional: shell sessions on the user's Agent
+      "preview": true,                                       // optional: local web servers on the user's Agent
       "agent": { "tools": ["fs_read_file", "exec_run"] }     // optional: local-device tools (host-kit only)
     },
     "browser_permissions": ["microphone"],                   // optional: browser features

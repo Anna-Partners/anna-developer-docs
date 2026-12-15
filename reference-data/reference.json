@@ -703,7 +703,7 @@
             },
             {
               "name": "agent/session.create",
-              "desc": "Open a stateful, tool-using agent session bound to the calling user. Identity (`user_id`, `executa_id`) is derived from the sampling_token — the plugin cannot override it.",
+              "desc": "Open a stateful, tool-using agent session bound to the calling user (`persistent: true` for one that lasts 30 days between uses). Identity (`user_id`, `executa_id`) is derived from the sampling_token — the plugin cannot override it.",
               "tags": [
                 {
                   "label": "stateful"
@@ -712,7 +712,7 @@
             },
             {
               "name": "agent/session.run",
-              "desc": "Submit a turn; the response carries the full ordered frames (`delta`, `tool_call`, `tool_result`, `final`), and with `stream: true` each frame is also pushed live as an `agent/session.frame` notification. 4,096-frame cap per run.",
+              "desc": "Submit a turn; the response carries the full ordered frames (`delta`, `tool_call`, `tool_result`, `final`), and with `stream: true` each frame is also pushed live as an `agent/session.frame` notification. The response carries at most 4,096 frames — a longer run is delivered live only. No time budget of its own: a run may last up to 4 hours.",
               "tags": [
                 {
                   "label": "live frames"
@@ -737,6 +737,15 @@
               "tags": [
                 {
                   "label": "read-only"
+                }
+              ]
+            },
+            {
+              "name": "agent/session.tool_result",
+              "desc": "Answer a `tool_call` frame of a session created with `tools` — functions of your own plugin that the model may call. The reverse-RPC twin of the iframe `agent.session.tool_result`.",
+              "tags": [
+                {
+                  "label": "session tools"
                 }
               ]
             }
@@ -1301,10 +1310,13 @@
             },
             {
               "name": "GitHub",
-              "desc": "API-key (`github_api` provider) — Personal Access Token, fine-grained recommended. Aliases: `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN`.",
+              "desc": "OAuth2 with PKCE (`github` provider). One consent, four required scopes: `repo` (read and write all the user's repositories — an OAuth App cannot be narrowed to chosen ones), `workflow`, `read:org`, and `offline_access`, which makes GitHub issue an 8-hour token with a refresh token. Every refresh revokes the previous token, so fetch it shortly before use (`credentials/getToken`) rather than holding it. Personal access tokens are no longer a platform credential. Aliases: `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN`, `GH_TOKEN`.",
               "tags": [
                 {
-                  "label": "api-key"
+                  "label": "oauth2 + pkce"
+                },
+                {
+                  "label": "oauth2 + refresh"
                 }
               ]
             },
@@ -2190,7 +2202,7 @@
       "id": "ui-manifest",
       "kicker": "Manifest · ui section",
       "title": "UI manifest — windows, views, declarations",
-      "sub": "The `ui` block describes the iframe bundle, the windows it can open, the browser features it needs, and the four capability declarations that live under `ui.host_api` (`credentials`, `share`, `conversation`, `agent.tools`) and involve a second principal. The Host API itself needs no declaration.",
+      "sub": "The `ui` block describes the iframe bundle, the windows it can open, the browser features it needs, and the seven capability declarations that live under `ui.host_api` (`credentials`, `share`, `conversation`, `peers`, `terminal`, `preview`, `agent.tools`) and involve a second principal. The Host API itself needs no declaration.",
       "groups": [
         {
           "label": "Bundle (UiBundleSection)",
@@ -2327,7 +2339,7 @@
             },
             {
               "name": "host_api",
-              "desc": "Capability declarations: `credentials` (third-party account provider ids), `share` (public share links), `conversation` (durable conversations) and `agent.tools` (local-device host-kit tools). Not a method allow-list — every other Host API method is available to an installed App. See \"Capability declarations\".",
+              "desc": "Capability declarations: `credentials` (third-party account provider ids), `share` (public share links), `conversation` (durable conversations), `peers` (cross-user messaging), `terminal` (shell sessions on the user's Agent), `preview` (local web servers on the user's Agent) and `agent.tools` (local-device host-kit tools). Not a method allow-list — every other Host API method is available to an installed App. See \"Capability declarations\".",
               "tags": [
                 {
                   "label": "UiHostApiSpec"
@@ -2361,7 +2373,7 @@
       "id": "ui-host-api",
       "kicker": "Manifest · capability declarations",
       "title": "Capability declarations",
-      "sub": "Installing an App is the consent: every Host API method (`llm.*`, `image.*`, `video.*`, `music.*`, `audio.*`, `web.*`, `upload.*`, `files.*`, own-scope `storage.*`, `chat.*`, `artifact.*`, `window.*`, `apps.*`, `mobile.*`, `agent.session.*`, `tools.*` for declared Executas) is available to an installed, enabled App without a manifest entry or user toggle; the user's CU quota is the only usage gate. Exactly five things are declared because they touch a second principal: a third-party account, the open internet, the user's memory and main agent, data shared with the user's other apps, or the user's own machine. Schema ≤ 3 manifests with the old `ui.host_api` method tables are normalized on ingest.",
+      "sub": "Installing an App is the consent: every Host API method (`llm.*`, `image.*`, `video.*`, `music.*`, `audio.*`, `web.*`, `upload.*`, `files.*`, own-scope `storage.*`, `chat.*`, `artifact.*`, `window.*`, `apps.*`, `mobile.*`, `agent.session.*`, `tools.*` for declared Executas) is available to an installed, enabled App without a manifest entry or user toggle; the user's CU quota is the only usage gate. Exactly eight things are declared because they touch a second principal: a third-party account, the open internet, the user's memory and main agent, other users, data shared with the user's other apps, or the user's own machine (through agent tools, through a shell, or through a web server running on it). Schema ≤ 3 manifests with the old `ui.host_api` method tables are normalized on ingest.",
       "items": [
         {
           "name": "ui.host_api.credentials",
@@ -2385,6 +2397,33 @@
         {
           "name": "ui.host_api.conversation",
           "desc": "`true` to let the bundle run durable conversations with `conversation.*` (and `audio.session` with `llm: \"conversation\"`) — they carry the user's memory and persona and run the user's full agent, including tools on their machine. Undeclared → `conversation_not_declared`. Guide: [Durable conversations](/developers/apps/app-ui-conversation).",
+          "tags": [
+            {
+              "label": "bool"
+            }
+          ]
+        },
+        {
+          "name": "ui.host_api.peers",
+          "desc": "`true` to let the bundle exchange invitations and opaque events with other users of the same App through `peers.*`. Undeclared → `peers_not_declared`. Guide: [Cross-user messaging](/developers/apps/app-ui-peers).",
+          "tags": [
+            {
+              "label": "bool"
+            }
+          ]
+        },
+        {
+          "name": "ui.host_api.terminal",
+          "desc": "`true` to let the bundle open shell sessions on the user's Agent with `terminal.*` — unrestricted access to that machine with the user's own privileges. Undeclared → `terminal_not_declared`. Store summary: *Opens a command-line terminal on your Agent (full shell access)*. Guide: [Interactive terminal](/developers/apps/app-ui-terminal).",
+          "tags": [
+            {
+              "label": "bool"
+            }
+          ]
+        },
+        {
+          "name": "ui.host_api.preview",
+          "desc": "`true` to let the bundle show web servers running on `localhost` of the user's Agent with `preview.*` — in an iframe or a new tab, to that user only. The host adds the preview addresses to the bundle's `frame-src`. Undeclared → `preview_not_declared`. Store summary: *Opens local web servers on your Agent in the browser*. Guide: [Port preview](/developers/apps/app-ui-preview).",
           "tags": [
             {
               "label": "bool"
@@ -2788,7 +2827,7 @@
       "items": [
         {
           "name": "agent.session.create",
-          "desc": "Mint a server-side `AnnaAppSession` (kind=`agent`). Both submodes are available to every installed App; `fixed_client_id` must be one of the current user's registered Agent clients (otherwise `-32004`; offline is accepted with a warning). Optional `systemPrompt` overrides the agent's system prompt. Tool surface is declaration-is-consent: `requested ∩ (server_side ∪ (host_kit ∩ manifest ui.host_api.agent.tools))` — server-side tools never need declaring, host-kit tools (`fs_*` / `exec_*` / `browser_*`) only resolve when declared (`[\"*\"]` = every host-kit tool). `quotaCaps.inherit_host_tools` and the numeric keys (`max_tokens_per_call` / `max_runs_per_day`) are deprecated and ignored (accepted, never 400; inherit requests emit an `INHERIT_IGNORED` run warning). Returns `{app_session_uuid, expires_in, submode, fixed_client_id, system_prompt, granted_tools, inherit_host_tools}` (`granted_tools` is the resolved set; `inherit_host_tools` is always `false` for app sessions).",
+          "desc": "Mint a server-side `AnnaAppSession` (kind=`agent`). Both submodes are available to every installed App; `fixed_client_id` must be one of the current user's registered Agent clients (otherwise `-32004`; offline is accepted with a warning). Optional `systemPrompt` overrides the agent's system prompt. Tool surface is declaration-is-consent: `requested ∩ (server_side ∪ (host_kit ∩ manifest ui.host_api.agent.tools))` — server-side tools never need declaring, host-kit tools (`fs_*` / `exec_*` / `browser_*`) only resolve when declared (`[\"*\"]` = every host-kit tool). `quotaCaps.inherit_host_tools` and the numeric keys (`max_tokens_per_call` / `max_runs_per_day`) are deprecated and ignored (accepted, never 400; inherit requests emit an `INHERIT_IGNORED` run warning). Returns `{app_session_uuid, expires_in, submode, fixed_client_id, system_prompt, granted_tools, inherit_host_tools}` (`granted_tools` is the resolved set; `inherit_host_tools` is always `false` for app sessions). Optional `tools: [{name, description, inputSchema}]` (dispatcher ≥ 0.40.0) gives the session **custom tools** that run in your page: the model picks them, the run emits a `tool_call` frame, and the app answers with `agent.session.tool_result`. They need no manifest entry, are fixed for the session's lifetime, and are listed after the platform tools in `granted_tools`; `quotaCaps.allowed_tools` does not filter them. Optional `persistent: true` (dispatcher ≥ 0.41.0) makes the session expire after 30 days without use instead of 30 minutes, with no 24-hour cap; the reply then carries `persistent: true` and `max_lifetime_at: null`.",
           "tags": [
             {
               "label": "submode"
@@ -2801,6 +2840,9 @@
             },
             {
               "label": "declaration-is-consent"
+            },
+            {
+              "label": "tools"
             }
           ]
         },
@@ -2821,7 +2863,7 @@
         },
         {
           "name": "agent.session.run",
-          "desc": "Submit a user turn; returns SYNCHRONOUSLY with `{stream_id, run_id}`. LangGraph response frames arrive via `rpc.stream` events; the SDK's `AgentRunStream` reassembles by `seq` into an `AsyncIterable`. Terminal frame is always `{event:'end', run_id}` + `done:true`. The `run_meta` frame and the `task_complete` delta carry `model` / `provider` — the model the server ACTUALLY routed to after `modelPreferences` resolution and any fallback (soft preference; forum #270). Optional per-run fields: `attachments` (native multimodal image inputs — the session's vision model sees them directly, image/* only, ≤6, SSRF-guarded URLs or base64 `data`; non-vision model fails fast with `APP_MODEL_NOT_VISION_CAPABLE`), `allowed_tools` (narrow this run's tool surface — sandbox sessions only), `modelPreferences`, `systemPrompt`, `maxTokens` (dispatcher ≥ 0.30.0: per-call output cap, `min(maxTokens ∥ model cap, 65 536)` clamped to the context budget — can only lower it). Host ≥ 1.1.0-beta.200 discloses the effective per-call cap in `run_meta.max_output_tokens` and flags a cut-off final message with `task_complete.truncated` / `stop_reason` (`status` stays `'completed'` — forum #403).",
+          "desc": "Submit a user turn; returns SYNCHRONOUSLY with `{stream_id, run_id}`. LangGraph response frames arrive via `rpc.stream` events; the SDK's `AgentRunStream` reassembles by `seq` into an `AsyncIterable`. Terminal frame is always `{event:'end', run_id}` + `done:true`. The `run_meta` frame and the `task_complete` delta carry `model` / `provider` — the model the server ACTUALLY routed to after `modelPreferences` resolution and any fallback (soft preference; forum #270). Optional per-run fields: `attachments` (native multimodal image inputs — the session's vision model sees them directly, image/* only, ≤6, SSRF-guarded URLs or base64 `data`; non-vision model fails fast with `APP_MODEL_NOT_VISION_CAPABLE`), `allowed_tools` (narrow this run's tool surface — sandbox sessions only), `modelPreferences`, `systemPrompt`, `maxTokens` (dispatcher ≥ 0.30.0: per-call output cap, `min(maxTokens ∥ model cap, 65 536)` clamped to the context budget — can only lower it). Host ≥ 1.1.0-beta.200 discloses the effective per-call cap in `run_meta.max_output_tokens` and flags a cut-off final message with `task_complete.truncated` / `stop_reason` (`status` stays `'completed'` — forum #403). Sessions created with `tools` (dispatcher ≥ 0.40.0) additionally emit `{event: 'tool_call', call_id, name, arguments, timeout_ms}` when the model picks a custom tool — answer it with `agent.session.tool_result` (the SDK does when you passed `toolHandlers`); per-run `allowed_tools` narrows custom tools by name too. A run may last up to 4 hours (`error` frame with `code: 'timeout'`) and takes as many steps as the user's own agent setting allows (200 by default); `recursion_limit` can raise that for one run, up to 10 000. Runs started by one of the App's Executas instead of a window are delivered to the App's open windows through the SDK's `anna.agent.onRunFrame` (SDK ≥ 0.34.0). After every model call the run also carries a `context` frame — `{event:'context', call, model, window, usage, estimate, budget, messages, summary, totals}`: the model's window, the tokens the provider counted, and the platform's budgets (history above `budget.history_limit` is summarized).",
           "tags": [
             {
               "label": "streaming"
@@ -2834,6 +2876,21 @@
             },
             {
               "label": "allowed_tools"
+            }
+          ]
+        },
+        {
+          "name": "agent.session.tool_result",
+          "desc": "Answer one custom tool call of a running agent run: `{app_session_uuid, call_id, content?, attachments?, is_error?}` → `{accepted, truncated}`. `call_id` comes from the `{event: 'tool_call', call_id, name, arguments, timeout_ms}` frame (and equals `tool_start.id` / `tool_end.id`). `content` is the result text (the error message when `is_error` is true; over 50 000 characters is truncated, not rejected); `attachments` are images in the `session.run` attachment shape, shown to vision models. **First answer wins** — a call that is no longer waiting (answered, timed out after `timeout_ms`, cancelled, unknown) fails with `tool_call_not_pending`, which is safe to ignore. The SDK calls this for you when the session was created with `toolHandlers`.",
+          "tags": [
+            {
+              "label": "custom tools"
+            },
+            {
+              "label": "since v0.33.0"
+            },
+            {
+              "label": "first answer wins"
             }
           ]
         },
@@ -2970,11 +3027,11 @@
       "items": [
         {
           "name": "conversation.list",
-          "desc": "List this `(user, app)`'s conversations as `{conversations}`. Creates the default conversation (`is_default`) first if it does not exist."
+          "desc": "List this `(user, app)`'s conversations as `{conversations}`, pinned first, then by last activity. May be empty: no conversation is created for you."
         },
         {
           "name": "conversation.create",
-          "desc": "Create a conversation. Optional `name`, `zen` (minimal system prompt, no memory / persona) and `override_model`. Returns the `Conversation`."
+          "desc": "Create a conversation. Optional `name`, `override_model` and `tools_disabled` (no run of the conversation ever gets a tool; set at creation only — check the returned `tools_disabled`, older hosts ignore it). `zen` is deprecated and ignored: the result is a regular conversation. Returns the `Conversation`."
         },
         {
           "name": "conversation.update",
@@ -2982,7 +3039,7 @@
         },
         {
           "name": "conversation.delete",
-          "desc": "Delete a conversation and its history; returns `{deleted: true}`. The default conversation cannot be deleted."
+          "desc": "Delete a conversation and its history; returns `{deleted: true}`."
         },
         {
           "name": "conversation.messages",
@@ -3017,6 +3074,148 @@
         {
           "name": "conversation.options",
           "desc": "What a composer needs, as `{models, executas, agents, settings}`: chat models, the user's installed Executas, their Agents with the auto-selection preview, and `preferred_model` / `thinking_default` / `sandbox_enabled` / `sandbox_path`."
+        }
+      ]
+    },
+    {
+      "group": "Host API",
+      "id": "host-api-peers",
+      "kicker": "Host API · peers.*",
+      "title": "peers.* — cross-user messaging",
+      "sub": "One user's copy of your App exchanges opaque events with another user's copy: addressing by exact username, consent before anything is readable, gapless ordering, blocking and reporting — isolated per App. Requires `ui.host_api.peers: true` in the manifest; without it every method fails with `peers_not_declared`. A deployment that has not enabled it answers `not_implemented`. The platform stores event bodies without interpreting them. Guide: [Cross-user messaging](/developers/apps/app-ui-peers).",
+      "source": "host_api",
+      "items": [
+        {
+          "name": "peers.me",
+          "desc": "The caller's own addressing info and published key: `{username, display_name, avatar_url, public, key_updated_at}`. `avatar_url` is a picture the platform hosts itself, or `null`. Also the probe for availability — `not_implemented` means the deployment has not enabled `peers.*`."
+        },
+        {
+          "name": "peers.lookup",
+          "desc": "Look another user up by `username` — exact match only, no search. Returns the same shape as `peers.me`. A user who does not exist, is deactivated, or has blocked the caller answers `not_found`."
+        },
+        {
+          "name": "peers.keys.publish",
+          "desc": "Publish up to 4 KB of opaque bytes (`public`, base64) that every counterpart reads as `Member.public`. Overwrites the previous value; returns `{key_updated_at}` and sends a `channel` hint to the caller's counterparts."
+        },
+        {
+          "name": "peers.channel.open",
+          "desc": "Open the direct channel with `username`; idempotent. Creates it if needed — the caller is `joined`, the other user `invited`. Opening a channel you were invited to accepts the invitation. Returns the `Channel`."
+        },
+        {
+          "name": "peers.channel.list",
+          "desc": "The channels where the caller is `invited` or `joined`, most recently active first, as `{channels}`."
+        },
+        {
+          "name": "peers.channel.respond",
+          "desc": "Answer a pending invitation: `{channel_uuid, accept}` → `joined` or `declined`. Returns the `Channel`."
+        },
+        {
+          "name": "peers.channel.leave",
+          "desc": "Leave a channel; returns `{left: true}`. When nobody is left in it, the channel and its events are deleted."
+        },
+        {
+          "name": "peers.channel.append",
+          "desc": "Append an event: `{channel_uuid, client_msg_id, body}` → `{seq, created_at}`. `body` is base64, ≤ 64 KB decoded, never parsed by the platform. The caller must be `joined`; resending the same `client_msg_id` returns the first result and stores nothing.",
+          "tags": [
+            {
+              "label": "idempotent"
+            }
+          ]
+        },
+        {
+          "name": "peers.channel.read",
+          "desc": "Read one page of events in ascending `seq` order as `{events, last_seq}`. `after_seq` catches up, `before_seq` scrolls back, neither returns the newest page; `limit` 1..200 (default 50). The caller must be `joined`.",
+          "tags": [
+            {
+              "label": "paginated"
+            }
+          ]
+        },
+        {
+          "name": "peers.block",
+          "desc": "Block or unblock a user for this App: `{username, blocked}` → `{blocked}`. Idempotent and silent — the blocked user gets `not_found` / `channel_unavailable`, never a notification."
+        },
+        {
+          "name": "peers.report",
+          "desc": "File a report about a channel for the platform's moderators: `{channel_uuid, reason, evidence?}` → `{reported: true}`. `evidence` is plain text the reporting user chooses to disclose."
+        },
+        {
+          "name": "peers.blob.create",
+          "desc": "Reserve an upload address for one attachment: `{channel_uuid, size}` → `{blob_id, put_url, headers, expires_at}`. `size` is the exact byte count, 1 byte to 20 MiB; `PUT` it with the returned `headers` within 10 minutes, straight to object storage. Same rules as `peers.channel.append`. Attachments are immutable and deleted with the channel."
+        },
+        {
+          "name": "peers.blob.url",
+          "desc": "A download address for an attachment: `{channel_uuid, blob_id}` → `{get_url, expires_at}`, valid for 5 minutes. The caller must be `joined`. Existence is not checked — a missing object answers `404` at the address."
+        }
+      ]
+    },
+    {
+      "group": "Host API",
+      "id": "host-api-terminal",
+      "kicker": "Host API · terminal.*",
+      "title": "terminal.* — interactive terminal",
+      "sub": "Shell sessions in a pseudo-terminal on the user's own Agent (local or Cloud): full-screen programs, job control, lossless output with backpressure. A session belongs to the Agent and survives reloads, network loss and Cloud Agent sleep. Requires `ui.host_api.terminal: true` in the manifest; without it every method fails with `terminal_not_declared`. Input, output, resize and flow control are relayed by the host page straight to the Agent — use the SDK's `anna.terminal`. Hosts without the realtime channel answer `not_supported`. Guide: [Interactive terminal](/developers/apps/app-ui-terminal).",
+      "source": "host_api",
+      "items": [
+        {
+          "name": "terminal.targets",
+          "desc": "The user's Agents as `{agents: [{client_id, name, kind, state, os, available, reason}], default_client_id, sandbox_enabled}`. `state` is `online` / `asleep` / `waking` / `offline`; `reason` explains `available: false` (`agent_outdated`, `sandbox`, `disabled`, `acl`). Never wakes a Cloud Agent. Also the probe for availability."
+        },
+        {
+          "name": "terminal.list",
+          "desc": "The sessions on one Agent: `{client_id}` → `{state, sessions: [{sid, window_uuid, cwd, shell, cols, rows, created_at, viewer, busy, exited, exit_code?}]}`. `sessions` is empty unless `state` is `online`. Never wakes a Cloud Agent."
+        },
+        {
+          "name": "terminal.open",
+          "desc": "Start a login shell in a new pseudo-terminal: `{client_id, cols, rows, cwd?}` → `{sid, shell, cwd, pid, cols, rows, os, conpty_build?, created_at}`. Wakes a suspended Cloud Agent (`agent_waking` while it boots — retry). The SDK's `anna.terminal.open` returns a `TerminalSession` that carries the input and output.",
+          "tags": [
+            {
+              "label": "wakes Cloud Agent",
+              "kind": "warm"
+            }
+          ]
+        },
+        {
+          "name": "terminal.attach",
+          "desc": "Take over an existing session: `{client_id, sid, cols, rows}` → `{base_offset, end_offset, reset, exited, exit_code?, cols, rows, os}`. The previous viewer gets `state: \"superseded\"` and the screen is replayed from the Agent's scrollback (up to 2 MiB). `session_not_found` when the session ended or the Agent restarted.",
+          "tags": [
+            {
+              "label": "wakes Cloud Agent",
+              "kind": "warm"
+            }
+          ]
+        },
+        {
+          "name": "terminal.close",
+          "desc": "End a session and every process in it: `{client_id, sid?}` → `{closed}`. Without `sid`, every session on the Agent. Never wakes a Cloud Agent — `agent_offline` when it is not online."
+        }
+      ]
+    },
+    {
+      "group": "Host API",
+      "id": "host-api-preview",
+      "kicker": "Host API · preview.*",
+      "title": "preview.* — port preview",
+      "sub": "Serves an HTTP server listening on `localhost:<port>` of the user's own Agent (local or Cloud) to the user's own browser, under its own HTTPS origin — for an `<iframe>` in your App or a new tab. WebSockets and streaming responses are carried, so hot reload works; the server sees requests for `localhost:<port>`. Only the user who opened a preview can load it. Requires `ui.host_api.preview: true` in the manifest; without it every method fails with `preview_not_declared`. Needs dispatcher ≥ 0.41.0 and SDK ≥ 0.34.0 (`anna.preview`). Guide: [Port preview](/developers/apps/app-ui-preview).",
+      "source": "host_api",
+      "items": [
+        {
+          "name": "preview.open",
+          "desc": "Serve the HTTP server on `localhost:<port>` of the Agent to the user's browser: `{port, path?, client_id?}` → `{preview_id, port, origin, auth_url, state}`. Load `auth_url` at once — it signs the browser in and redirects to `path`; it is single-use and valid for 60 seconds. Idempotent: the same Agent and port always give the same `preview_id` and `origin`, so call it again for a fresh `auth_url`. `client_id` defaults to the Agent that runs the App's Executas. The port need not be listening yet. `state` is `connected` or `connecting`. Wakes a suspended Cloud Agent (`agent_waking` with `details.retry_after_ms` while it boots — retry). Ports 1024–65535; 16 previews per Agent; refused while sandbox mode is on (`preview_sandbox_enabled`).",
+          "tags": [
+            {
+              "label": "wakes Cloud Agent",
+              "kind": "warm"
+            }
+          ]
+        },
+        {
+          "name": "preview.list",
+          "desc": "The previews on one Agent: `{client_id?}` → `{state, previews: [{preview_id, port, origin, state, last_active_at}]}`. The outer `state` is the Agent's (`online` / `asleep` / `waking` / `offline`) and `previews` is empty unless it is `online`; a preview's `state` is `connected` / `connecting` / `expired`. Call it about once a minute while a preview is visible: that is what tells the platform the preview is being watched, and a watched preview that is serving requests keeps a Cloud Agent awake. Never wakes a Cloud Agent."
+        },
+        {
+          "name": "preview.close",
+          "desc": "Close a preview: `{preview_id?, client_id?}` → `{closed}`. Without `preview_id`, every preview on the Agent. Optional — previews live in the Agent's memory and end with its process. Never wakes a Cloud Agent — `agent_offline` when it is not online."
         }
       ]
     },
@@ -3908,6 +4107,10 @@
         {
           "name": "media_job",
           "desc": "Progress / terminal update for a `video.generate` or `music.generate` job: `payload = {jobId, kind:'video'|'music', seq, state, progress?:{phase, queuePosition}, result?, billedCostCU?}` (`vjob_…` / `mjob_…` handles). `seq` is strictly monotonic — drop out-of-order frames. Terminal `result.url` has the same ~30 min TTL as `getJob`; on 403 call `getJob` to re-sign. `anna.video.generateAwait` / `anna.music.generateAwait` already subscribe to this and fall back to adaptive polling."
+        },
+        {
+          "name": "peers",
+          "desc": "A channel of this App changed for the user (`peers.*`). Carries `{channel_uuid, type, seq}` and no content — `type` is `event` (a new event was appended) or `channel` (membership, a block or a published key changed). Delivered to App windows as the `peers` event; re-read with `peers.channel.read`."
         }
       ]
     },

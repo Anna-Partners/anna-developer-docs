@@ -4,7 +4,7 @@ description: "Connect Google / X / GitHub / Notion / Slack once in Anna — ever
 section: tools
 slug: executa-authorization
 order: 8
-updated: 2026-05-11
+updated: 2026-12-13
 estimated_minutes: 7
 ---
 
@@ -91,12 +91,35 @@ credential_mapping = {
 }
 ```
 
-### GitHub / Notion / Slack (API key)
+### GitHub (OAuth2 + PKCE)
 
 ```python
-# GitHub
-{ "GITHUB_TOKEN": "GITHUB_TOKEN", "GITHUB_ACCESS_TOKEN": "GITHUB_TOKEN" }
+credential_mapping = {
+    "GITHUB_TOKEN":        "$access_token",
+    "GITHUB_ACCESS_TOKEN": "$access_token",
+    "GH_TOKEN":            "$access_token",
+}
+```
 
+The user connects GitHub once in `/settings/authorizations`. One consent grants four scopes, none of them optional:
+
+| Scope | What it is for |
+|---|---|
+| `repo` | Read and write the user's repositories — **all** of them, public and private. An OAuth App cannot be narrowed to chosen repositories. |
+| `workflow` | Push commits that change files under `.github/workflows/`. |
+| `read:org` | Organization and team membership, which `gh` reads. |
+| `offline_access` | Makes GitHub issue an expiring token (8 hours) with a refresh token, so the platform refreshes it like any other OAuth token. |
+
+Things worth knowing when you build on it:
+
+- **It is OAuth, so `credentials/getToken` works.** A plugin that declares one of the three names can fetch the token on demand — from background work too — instead of relying on the value injected with an invoke. See [Credentials](/developers/tools/executa-credentials).
+- **Every refresh revokes the previous token.** GitHub rotates both the access token and the refresh token. Don't hold a token for long: ask again shortly before you use it. A long-running child process keeps the token it was started with and will see an authentication error after the next refresh.
+- **Personal access tokens are no longer a platform credential.** The former API-key provider (`github_api`) is gone and stored tokens were deleted; users reconnect with OAuth. A token the user typed into *your plugin's* own credential field still works as the fallback (resolution priority 2), when GitHub is not connected.
+- **Signing in with GitHub is a separate authorization.** It uses the same OAuth App with a different, minimal scope set and keeps no token. Signing in does not connect GitHub, and disconnecting revokes this one token only.
+
+### Notion / Slack (API key)
+
+```python
 # Notion
 { "NOTION_TOKEN": "NOTION_TOKEN", "NOTION_API_KEY": "NOTION_TOKEN" }
 
@@ -112,7 +135,7 @@ The literal-key form maps the plugin's requested name to the underlying field st
 |---|---|---|
 | **Google** | OAuth2 (Gmail / Calendar / Drive / Docs scopes) | `GOOGLE_ACCESS_TOKEN`, `GMAIL_ACCESS_TOKEN`, `GOOGLE_DOCS_ACCESS_TOKEN`, `GOOGLE_SHEETS_ACCESS_TOKEN`, `GOOGLE_WORKSPACE_CLI_TOKEN` |
 | **X (Twitter)** | OAuth2 + PKCE (20 scopes) | `TWITTER_ACCESS_TOKEN`, `X_ACCESS_TOKEN` |
-| **GitHub** | API key (Personal Access Token) | `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN` |
+| **GitHub** | OAuth2 + PKCE (`repo`, `workflow`, `read:org`, `offline_access` — all required) | `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN`, `GH_TOKEN` |
 | **Notion** | API key (Integration Token) | `NOTION_TOKEN`, `NOTION_API_KEY` |
 | **Slack** | API key (Bot User OAuth Token) | `SLACK_BOT_TOKEN`, `SLACK_TOKEN` |
 | **OpenAI** | API key (BYO) | `OPENAI_API_KEY` |
@@ -145,7 +168,7 @@ Plugins should not call these directly — they are for the Anna UI. Plugins rec
 - **LLM-isolated.** Credentials live in `params.context.credentials`, **never** in tool parameters. The LLM cannot see them and cannot leak them in conversation.
 - **Least privilege.** OAuth flows ask only for scopes the user explicitly approves — e.g. Gmail read-only without send.
 - **Auto-refresh.** OAuth `access_token`s are refreshed transparently using the stored `refresh_token` when expired.
-- **Revocable.** Disconnecting a provider revokes the token upstream where the provider supports it (Google, Twitter, …).
+- **Revocable.** Disconnecting a provider revokes the token upstream where the provider supports it (Google, Twitter, GitHub, …). For GitHub this revokes the one stored token, not the user's authorization of the app, which sign-in shares.
 
 ## Author best practices
 
@@ -196,9 +219,20 @@ def send_mail(args, *, credentials: dict | None = None):
 
 ```json
 {
+  "name": "NOTION_TOKEN",
+  "display_name": "Integration Token",
+  "description": "Notion → My Integrations → create an integration → Internal Integration Secret"
+}
+```
+
+For a credential the platform provides through OAuth, say where to connect it instead — the settings form may still show a field for it:
+
+```json
+{
   "name": "GITHUB_TOKEN",
-  "display_name": "Personal Access Token",
-  "description": "GitHub → Settings → Developer settings → Personal access tokens (fine-grained recommended)"
+  "display_name": "GitHub",
+  "description": "Nothing to enter here. Connect GitHub on the Authorizations page (Settings → Authorizations).",
+  "required": false
 }
 ```
 

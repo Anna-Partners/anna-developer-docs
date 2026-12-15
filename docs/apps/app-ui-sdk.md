@@ -4,7 +4,7 @@ description: "Embed the Anna App SDK in your bundle and call host APIs from insi
 section: apps
 slug: app-ui-sdk
 order: 13
-updated: 2026-11-27
+updated: 2026-12-15
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -111,7 +111,7 @@ interface AnnaAppRuntime {
 }
 ```
 
-Every namespace proxy covers the full Host API surface of the host you are running on (`window.hello` only reports `capabilities.host_api_version`; there are no per-namespace scopes). Every method is available to an installed App; the only refusals come from the manifest's [capability declarations](/developers/apps/app-manifest#capability-declarations): `permission_denied` for an undeclared `credentials` provider, an undeclared cross-app storage scope, or `tools.invoke` on an Executa outside `required_executas` / `optional_executas`, and `share_not_declared` / `conversation_not_declared` for `share.*` / `conversation.*` without their declaration — you cannot escalate from the client.
+Every namespace proxy covers the full Host API surface of the host you are running on (`window.hello` only reports `capabilities.host_api_version`; there are no per-namespace scopes). Every method is available to an installed App; the only refusals come from the manifest's [capability declarations](/developers/apps/app-manifest#capability-declarations): `permission_denied` for an undeclared `credentials` provider, an undeclared cross-app storage scope, or `tools.invoke` on an Executa outside `required_executas` / `optional_executas`, and `share_not_declared` / `conversation_not_declared` / `peers_not_declared` / `terminal_not_declared` / `preview_not_declared` for `share.*` / `conversation.*` / `peers.*` / `terminal.*` / `preview.*` without their declaration — you cannot escalate from the client.
 
 ## Resume vs first open
 
@@ -229,8 +229,9 @@ conversations with the user's memory, persisted history and full agent. It needs
 
 ```js
 const { conversations } = await anna.conversation.list();
+const conversation = conversations[0] ?? (await anna.conversation.create({}));
 const stream = anna.conversation.send({
-  conversation_uuid: conversations.find((c) => c.is_default).uuid,
+  conversation_uuid: conversation.uuid,
   message: "What did we decide yesterday?",
 });
 for await (const frame of stream) { /* render the reply as it streams */ }
@@ -240,6 +241,65 @@ for await (const frame of stream) { /* render the reply as it streams */ }
 once the run is queued. After a reload, `anna.conversation.status()` tells you whether a
 run is still going and `anna.conversation.attach()` resumes it. Full guide:
 [Durable conversations](/developers/apps/app-ui-conversation).
+
+## Cross-user messaging
+
+`anna.peers` (SDK ≥ 0.30.0) wraps the `peers.*` namespace: your App exchanging opaque
+events with the same App running for another user. It needs `ui.host_api.peers: true`
+in the manifest.
+
+```js
+const channel = await anna.peers.channel.open({ username: "alex" });
+await anna.peers.channel.append({
+  channel_uuid: channel.channel_uuid,
+  client_msg_id: crypto.randomUUID(),
+  body: btoa("hello"),
+});
+const off = anna.peers.onEvent(({ channel_uuid, type, seq }) => { /* re-read */ });
+```
+
+Methods mirror the wire names (`anna.peers.keys.publish`, `anna.peers.channel.read`, …);
+`anna.peers.blob.create` / `anna.peers.blob.url` (SDK ≥ 0.31.0) carry attachments.
+`onEvent` delivers content-free hints and returns an unsubscribe function. Full guide:
+[Cross-user messaging](/developers/apps/app-ui-peers).
+
+## Interactive terminal
+
+`anna.terminal` (SDK ≥ 0.33.0) wraps the `terminal.*` namespace: shell sessions on the
+user's own Agent. It needs `ui.host_api.terminal: true` in the manifest.
+
+```js
+const { default_client_id } = await anna.terminal.targets();
+const session = await anna.terminal.open({ clientId: default_client_id, cols: 80, rows: 24 });
+
+session.on("data", (bytes, reset) => { /* feed your emulator, then session.ack(bytes.byteLength) */ });
+session.write("ls\n");
+```
+
+`anna.terminal.open` and `anna.terminal.attach` resolve to a `TerminalSession` with
+`write` / `resize` / `ack` / `detach` / `close` and the events `"data"`, `"exit"` and
+`"state"`; `anna.terminal.list` and `anna.terminal.close` manage the sessions on an Agent.
+The default timeout for the namespace is 120 seconds, because opening a session may have
+to wake a Cloud Agent. Full guide: [Interactive terminal](/developers/apps/app-ui-terminal).
+
+## Port preview
+
+`anna.preview` (SDK ≥ 0.34.0) wraps the `preview.*` namespace: it serves a web server
+listening on `localhost` of the user's own Agent to the user's own browser. It needs
+`ui.host_api.preview: true` in the manifest.
+
+```js
+const p = await anna.preview.open({ port: 5173, path: "/" });
+iframe.src = p.auth_url;                                   // single-use, valid for 60 seconds
+const timer = setInterval(() => anna.preview.list(), 60_000);   // while the preview is visible
+```
+
+`open({ port, path?, clientId? })` resolves to `{ preview_id, port, origin, auth_url, state }`;
+`list({ clientId? })` and `close({ previewId?, clientId? })` manage the previews on an Agent.
+`clientId` defaults to the Agent that runs your App's Executas. The default timeout for the
+namespace is 120 seconds, because `open` may have to wake a Cloud Agent. On a host page that
+predates the API `anna.preview` is `undefined`. Full guide:
+[Port preview](/developers/apps/app-ui-preview).
 
 ## Errors
 

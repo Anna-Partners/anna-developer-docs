@@ -1,0 +1,8 @@
+# Machine-checkable claims for docs/apps/app-ui-preview.md.
+# ui.host_api.preview and preview.* need @anna-ai/app-schema >= 0.41.0.
+host_api_methods:
+  - preview.open
+  - preview.list
+  - preview.close
+ui_manifest_fields:
+  - host_api

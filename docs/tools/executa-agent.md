@@ -4,8 +4,8 @@ description: "Drive stateful, tool-using Anna Agent sessions from a stdio plugin
 section: tools
 slug: executa-agent
 order: 10
-updated: 2026-11-27
-estimated_minutes: 8
+updated: 2026-12-09
+estimated_minutes: 11
 ---
 
 Sampling ([previous chapter](/developers/tools/executa-sampling)) is **one request → one response**. Agent sessions extend that pattern to **persistent threads, host-executed tools, streaming frames, and cancellation** — the same things an iframe `anna-app` can already do today.
@@ -58,6 +58,7 @@ This is **symmetric to sampling** — the plugin is never trusted with a long-TT
 | `agent/session.run.status` | Point-in-time status of one `run_id` (`queued` / `running` / `completed` / `failed` / `cancelled`) plus its archived `stream_id` |
 | `agent/session.frames`  | Replay a run's archived stream by `seq`: `{frames: [{seq, payload, done}], complete}` |
 | `agent/session.catalog` | Which platform tools a session created right now would resolve: `{platform_tools, manifest_declared, declared_wildcard, inherit_host_tools?}`. No params; mints no session, consumes no quota |
+| `agent/session.tool_result` | Answer a `tool_call` frame of a session created with `tools`: `{accepted, truncated}` (see *Session tools* below) |
 | `agent/complete`        | Single-turn completion (L1)                         |
 
 The host also sends one **notification** in the other direction — `agent/session.frame`, a live frame of an in-flight `run`. It has no `id` and expects no reply.
@@ -70,6 +71,25 @@ The host also sends one **notification** in the other direction — `agent/sessi
 | `agent_submode`   | for `kind=agent`  | `"auto"` (LLM picks tools) only in v2.1                  |
 | `fixed_client_id` | for `kind=fixed`  | Tool's `client_id` to single-call against                |
 | `label`           | no       | Free-text trace label                                                 |
+| `tools`           | no       | Tools that exist only in this session and are executed by your plugin: `[{name, description, inputSchema}]` (see *Session tools* below) |
+| `persistent`      | no       | `true` for a session that expires after 30 days without use and has no 24-hour cap (the default is 30 minutes idle, 24 hours at most). `kind=agent` only. See [Long-running work](#long-running-work) |
+
+### `agent/session.run` params
+
+| Field               | Required | Notes                                                                |
+|---------------------|:--------:|----------------------------------------------------------------------|
+| `app_session_uuid`  | yes      | The session to run in                                                |
+| `content`           | yes      | The user message of this turn                                        |
+| `attachments`       | no       | Images for a vision model: `{ "type": "image/png", "data": "<base64>" }` or `{ "type", "url" }` |
+| `systemPrompt`      | no       | System prompt for this run only                                      |
+| `modelPreferences`  | no       | `{ "hints": [{ "name": "<model>" }] }` — the model for this run; the user's main model otherwise |
+| `thinking`          | no       | How much the model thinks before it answers: `true` / `false`, or `{ "enabled": bool, "effort": "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max", "budgetTokens": int }`. Absent: the model's own default. The platform maps it to the model and reports what it applied in the `run_meta` frame's `thinking` — a setting the model cannot follow is ignored, never an error. Same field as on [`sess.run`](/developers/apps/llm-and-agent#32b-thinking-models-thinking). Needs SDK ≥ 0.5.0 and Agent ≥ 1.1.0-beta.62; an older Agent drops it |
+| `allowed_tools`     | no       | Narrow the session's tools by name for this turn                     |
+| `recursion_limit`   | no       | Steps the run may take (see [Long-running work](#long-running-work)) |
+| `run_id`            | no       | Your own id for the run; generated otherwise                         |
+| `stream`            | no       | `true` to also receive each frame live (see *Streaming choice* below) |
+
+The SDKs take the same options in their own spelling (`system_prompt=`, `model_preferences=`, `thinking=` in Python; `systemPrompt`, `modelPreferences`, `thinking` in Node.js; `SystemPrompt`, `ModelPreferences`, `Thinking` in Go).
 
 ### Frame shapes (from `agent/session.run`)
 
@@ -86,8 +106,11 @@ The host also sends one **notification** in the other direction — `agent/sessi
 - **`delta`** — one streamed text chunk. The host normalizes the upstream OpenAI-style chunk for you; the original is kept under `raw`.
 - **`complete`** — end of the turn (`task_complete` carries status and token usage).
 - **`final`** — appended by the host: the concatenation of every `delta`. Also returned as the top-level `final`, so "give me the reply" is `result["final"]["text"]`.
-- **`raw`** — any other upstream chunk (for example tool-call activity), passed through under `raw` so it is never mistaken for text.
-- Status frames (`queued`, `started`, `run_meta`, `error`) pass through unchanged; `keepalive` is dropped.
+- **`raw`** — any other upstream chunk, passed through under `raw` so it is never mistaken for text. Two kinds are worth reading when a run would otherwise look stuck, because a model thinks, and writes the arguments of a tool call, before any of it becomes a `delta` or a `tool_call` — minutes, for a long thought or a whole file. `raw.choices[0].delta` then carries `thinking_meta` / `thinking` (a piece of the thought; `thinking_done` ends it), or `tool_calls: [{ index, function: { name, arguments } }]` — the first chunk of a call has its `name`, the rest add to `arguments`.
+- **`tool_call`** — the model called one of the session's own tools and the call is waiting for your plugin's answer (see *Session tools* below).
+- **`context`** — sent after every model call: the model's window, the tokens the provider counted and the credits the call was charged, the platform's budgets (shares of the window) and whether older steps were just summarized. Fields: [Context usage](/developers/apps/llm-and-agent#37-context-usage-the-context-and-compacting-frames).
+- **`compacting`** — sent just before the platform summarizes the older part of the context (`reason`: `size` or `messages`). The summary is a model call of its own, so the run is silent for a while after it; nothing about it is stored.
+- Status frames (`queued`, `started`, `run_meta`, `error`) pass through unchanged; `keepalive` is dropped. Skip frames whose `event` you do not know: new ones are added.
 
 ## Streaming choice — live frames, authoritative response
 
@@ -137,21 +160,271 @@ There is no capability to negotiate and the protocol version stays `"2.0"`: the 
 | Plugin side | Host side | What you get |
 |-------------|-----------|--------------|
 | SDK with live frames, stdin loop wired | Host with live frames | Live frames, then the complete response |
-| SDK with live frames, stdin loop **not** wired | Host with live frames | Your loop drops the notifications → response only (buffered) |
+| SDK with live frames, stdin loop **not** wired | Host with live frames | Your loop drops the notifications → response only (buffered). Holds for runs of up to 4096 frames — a longer run needs the loop wired, see [Limits and recovery](#limits-and-recovery) |
 | SDK with live frames | Older host (ignores `stream`) | Response only (buffered) |
 | Older SDK (never sends `stream`) | Host with live frames | The host pushes nothing → response only (buffered) |
 
 Three more behaviors to design for:
 
-- **A slow plugin loses live delivery, not frames.** The host never blocks on a live frame. The first time one cannot be written — more than 1 MiB is already queued on the plugin's stdin, or stdin is closed — the host stops pushing for that run, with no retry and no catch-up. What was pushed is always a contiguous prefix `seq = 0..k`; the rest arrives with the response.
+- **A slow plugin loses live delivery, not frames.** The host never blocks on a live frame. The first time one cannot be written — more than 1 MiB is already queued on the plugin's stdin, or stdin is closed — the host stops pushing for that run, with no retry and no catch-up. What was pushed is always a contiguous prefix `seq = 0..k`; the rest arrives with the response. This holds while the run fits in a response; past 4096 frames there is no response copy to fall back on, and a frame that cannot be pushed fails the run (see [Limits and recovery](#limits-and-recovery)).
 - **Leaving the loop early cancels the run.** If you `break` out of `async for` before the turn ends, the SDK sends a best-effort `agent/session.cancel` for that `run_id`, so the upstream run stops spending quota.
 - **A failed run can still have delivered frames.** The response is the usual error and frames that were already pushed are not retracted: business code may see a few frames and then an `AgentError`.
 
 ### Limits and recovery
 
-Hard cap: **4096 frames per run**. Exceeding it aborts the run (the host cancels it upstream) with `-32046`.
+**A response carries at most 4096 frames; a run can be longer.** Every text chunk, reasoning chunk and tool-argument chunk the model streams is one frame (keepalives are not counted), so a long report crosses this line routinely.
 
-A single `run` call is bounded by the reverse-RPC budget (600 s). If it times out or the response is lost, do not blindly re-run: ask `agent/session.run.status` whether the run completed (and was charged), then page its output with `agent/session.frames` using the `stream_id` that `run.status` returns. `frames` replays the **archived** stream, so each `payload` is the un-normalized upstream frame (`{"event": "sse", "choices": [...]}` for text), the same shape an iframe app sees.
+- **Up to 4096 frames** — everything above applies: the response carries every frame and is authoritative.
+- **More than 4096 frames** — the host drops the copy it kept for the response the moment the run grows past the line, and delivers the run through `agent/session.frame` notifications only. The response comes back with `frames: []`, `frames_omitted: true`, `frame_count` (every frame of the run) and the usual `final` with the full text; the synthesized `final` frame also arrives live, as the run's last frame. Iterating `session.run(...)` yields the same sequence as for a short run.
+
+A long run therefore depends on live delivery:
+
+- Send `stream: true` (the SDKs always do) and [wire the notification into your stdin loop](#wire-the-notification-into-your-stdin-loop). If a frame past the line cannot be pushed — live frames are off, or your plugin fell more than 1 MiB behind reading stdin — the host aborts the run with `-32046`, cancels it upstream, and says why: `agent run produced more than 4096 frames and the rest could not be delivered live: send stream: true and keep reading agent/session.frame notifications`.
+- The host cannot tell a plugin that reads its notifications from one that drops them. With `stream: true` but an unwired loop, a long run "succeeds" with an empty `frames`: the SDK yields the `final` frame only and logs a warning. Earlier SDK releases yield nothing.
+- Without an SDK, take the text from the response's `final` (or from the live frames) — do not rely on `frames`.
+
+Hosts that predate this rule abort every run at 4096 frames with `agent run exceeded 4096 frames`.
+
+A `run` call has no time budget of its own (see [Long-running work](#long-running-work)). If its response is lost, do not blindly re-run: ask `agent/session.run.status` whether the run completed (and was charged), then page its output with `agent/session.frames` using the `stream_id` that `run.status` returns. `frames` replays the **archived** stream, so each `payload` is the un-normalized upstream frame (`{"event": "sse", "choices": [...]}` for text), the same shape an iframe app sees.
+
+## Session tools
+
+A session's agent normally works with platform tools: they run on the platform or on the user's Anna Agent. A **session tool** runs in **your plugin process**. You describe it when you create the session, the model decides when to call it, and the SDK runs your handler and hands the result back. The host continues **the same run** — there is no tool loop in your code.
+
+This is the reverse-RPC twin of [custom tools for an App page](/developers/apps/llm-and-agent#307-custom-tools-your-apps-own-functions-as-tools): the same definitions, the same `tool_call` frame, the same result method. Only the place where the handler runs differs.
+
+```python
+session = await agent.create(
+    tools=[
+        {
+            "name": "replace_text",
+            "description": "Replace every occurrence of an exact substring in the document.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"find": {"type": "string"}, "replace": {"type": "string"}},
+                "required": ["find", "replace"],
+                "additionalProperties": False,
+            },
+        }
+    ],
+    tool_handlers={
+        "replace_text": lambda args, call: f"Replaced {doc.replace_all(args['find'], args['replace'])} occurrence(s).",
+    },
+)
+
+async for frame in session.run("Fix the typos."):
+    ...   # tokens and progress frames, as with any agent session
+```
+
+- **`tools`** is plain JSON and travels with `agent/session.create`. It is what the model sees: `name`, `description` and an `inputSchema` (JSON Schema, top-level `type: "object"`; omit it for a tool with no arguments). The rules and limits are those of the App page — see the [limits table](/developers/apps/llm-and-agent#307-custom-tools-your-apps-own-functions-as-tools).
+- **`tool_handlers`** stays in your process. `handler(arguments, call)` may be a plain function (the SDK runs it on a worker thread) or `async`; `call` carries `call_id`, `name` and `run_id`.
+
+Session tools need no manifest entry and no user consent: the handler runs in an installed, enabled plugin that could already do the same thing on its own. Neither the Anna Agent nor the platform executes them — they forward the call and the result. `granted_tools` lists your tool names after the platform tools, or after `"*"` for a session that inherits the conversation's tool kit.
+
+### On the wire
+
+`tools` is forwarded with `agent/session.create`. When the model calls one, the run's frame stream carries one more frame, pushed live like any other:
+
+```json
+{"jsonrpc":"2.0","method":"agent/session.frame",
+ "params":{"run_id":"run_3f9a1c0b7d2e4a55","seq":7,
+           "frame":{"event":"tool_call","call_id":"0193a5c2-7d1e-7c44-9b0a-2f6d1e8a4b77","name":"replace_text",
+                    "arguments":{"find":"teh","replace":"the"},"timeout_ms":120000,
+                    "seq":7,"stream_id":"strm_8c1d0e2f4a6b7c90"}}}
+```
+
+Your plugin answers it with a reverse RPC of its own — while `agent/session.run` is still in flight:
+
+```json
+{"jsonrpc":"2.0","id":"7f3c","method":"agent/session.tool_result",
+ "params":{"app_session_uuid":"aps_4d2a9c81e0f3","call_id":"0193a5c2-7d1e-7c44-9b0a-2f6d1e8a4b77",
+           "content":"Replaced 2 occurrence(s).","context":{"invoke_id":"inv_91be"}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":"7f3c","result":{"accepted":true,"truncated":false}}
+```
+
+| Field | Notes |
+|-------|-------|
+| `app_session_uuid`, `call_id` | required |
+| `content` | what the model reads; the error message when `is_error` is true. Longer than 50 000 characters is truncated (`truncated: true`), not rejected |
+| `attachments` | optional images for a vision model, same shape as `run`'s `attachments`: `{ "type": "image/png", "data": "<base64>" }` or `{ "type", "url" }` |
+| `is_error` | optional; `true` reports the call as failed — the model can correct itself and retry |
+
+The tool's start and end still arrive as `raw` frames (`raw.choices[0].delta.tool_start` / `tool_end`); their `id` equals the `call_id`.
+
+### What a handler may return
+
+| Handler does | The model receives |
+|--------------|--------------------|
+| returns a string | that text |
+| returns `{"content": ..., "attachments": [...]}` | the text, plus the images as visual input |
+| returns `None` | an empty result |
+| returns any other value | its JSON |
+| raises, or the tool has no handler | the error message, as a failed call |
+
+### How a call ends
+
+| Situation | The model sees | Your run sees |
+|-----------|----------------|---------------|
+| handler returns | the result | `tool_end` |
+| handler raises | the error message | `tool_end` with `is_error: true` |
+| arguments do not match `inputSchema` | the validation error — **your handler is not called** | `tool_end` with `is_error: true`, no `tool_call` frame |
+| nothing answers within `timeout_ms` (120 s) | `tool '<name>' timed out…` | `tool_end` with `is_error: true` |
+| the `tool_call` frame could not be pushed live | `tool call was not delivered to the plugin…` | `tool_end` with `is_error: true` |
+| `agent/session.cancel` / `agent/session.delete` | — (the run stops) | the run ends as cancelled |
+
+A call always ends, and the run goes on.
+
+### Things to know
+
+- **Handlers run when the frame arrives**, once per `call_id`, whether or not your code iterates the run, and regardless of `seq` order. The model may issue several calls at once — they run concurrently, so make handlers safe for that.
+- **The stdin loop must route notifications.** A handler is started by `agent.dispatch_notification(msg)` ([wiring](#wire-the-notification-into-your-stdin-loop)). If notifications never reach it, no handler runs, every call ends by timeout, and the SDK logs a warning when the run returns.
+- **Live frames are required.** A `tool_call` frame is only useful while the run is in flight — by the time the response arrives, the run is over. The SDKs always send `stream: true`. When the Anna Agent knows a `tool_call` frame did not go out live — the request had no `stream: true`, or live push already stopped for this run because the plugin fell behind — it answers that call itself with a fixed error, so the call ends at once instead of waiting out the timeout. Frames in the response's `frames[]` never start a handler.
+- **Handlers run in the invoke that started the run.** The tool result — and any reverse RPC the handler makes through an SDK client — carries that invoke's `context.invoke_id`, even though the frame arrived on your stdin reader. In Go, which has no implicit context, the run remembers the id set with `SetInvokeID` when it started.
+- **Handlers belong to whoever starts the run.** The definitions are stored with the session; `tool_call` frames go only to the run that triggered them:
+
+  | Who starts the run | Who receives `tool_call` |
+  |--------------------|--------------------------|
+  | The plugin that created the session | That plugin |
+  | The same plugin in a later invoke, or after a restart | It again — bring handlers with `attach(uuid, tool_handlers=...)` |
+  | The App's page, on a session your plugin created | The page — it needs its own `toolHandlers` |
+  | Your plugin, on a session the page created | Your plugin — `attach(uuid, tool_handlers=...)` |
+
+  The first answer wins; anyone who can reach the session may give it.
+- **The tool set is fixed when the session is created.** `run`'s `allowed_tools` can narrow it by name for one turn.
+- **Without `tool_handlers`**, handle `tool_call` frames yourself and call `session.tool_result(call_id, content, attachments=..., is_error=...)`. Answering a call that already ended fails with `-32049` — ignore it.
+- **In the conversation, your tools join the conversation's tool kit.** A session your Executa creates in the conversation inherits the conversation's tools (see [Tool surface follows the hosting App](#tool-surface-follows-the-hosting-app)); your session tools are added for the main agent only — sub-agents it spawns do not see them. A session tool whose name is already used there fails the run before the model is called, with an `error` frame whose `code` is `custom_tool_name_conflict`; it never shadows the conversation's tool. Prefix your names (`notes_read`, not `read`) — the conversation's tool kit can grow.
+- **An older Anna Agent drops `tools` silently.** The SDK detects that (`granted_tools` lacks your tool names), deletes the session and raises an error with code `-32008` — it never leaves you with a tool-less agent that makes results up.
+- **Handler time counts against the run's wall clock** (4 hours), and each call has its own 120 seconds. A handler that needs longer should start the work, return at once, and let the model ask for the result with another tool.
+
+## Long-running work
+
+An agent run started by an Executa may take hours and call tools hundreds of times. Nothing in the path cuts it short on a timer of its own:
+
+| | Value | What happens there |
+|---|---|---|
+| Run wall clock | 4 hours | The run ends with an `error` frame, `code: "timeout"` |
+| Steps (`recursion_limit`) | the user's own agent setting (200 by default) unless you pass a larger one; at most 10 000 | The run ends with `code: "recursion_limit"` |
+| Silence between host and platform | 60 seconds without a byte (the platform sends a keepalive every 15) | `-32046`, `no data from Nexus for 60s; the run was cancelled upstream` |
+| First byte | 180 seconds — a sleeping Cloud Agent may have to be woken first | the same |
+| `run()` in the SDKs | no limit by default (`timeout=None`); pass one if you want it | — |
+| One session-tool call | 120 seconds | The call fails, the run continues |
+| Frames in the response | 4096 | Longer runs are delivered live only — see [Limits and recovery](#limits-and-recovery) |
+
+What makes that work, and what your plugin has to do:
+
+- **The session token renews itself.** The host mints a short-lived token for the session and, when it has expired, gets a new one with the `sampling_token` of the context the call came from. `run`, `tool_result`, `cancel`, `history` and `delete` all do this, so a tool result two hours into a run is accepted like the first one. For a session your Executa may access, `run` no longer needs `attach()` first.
+- **Keep your stdin loop reading.** A long run is a long stream of `agent/session.frame` notifications and `tool_call`s. Route them to the SDK and do the slow work elsewhere — a loop that stops reading loses live delivery, and past 4096 frames that fails the run.
+- **Use a persistent session for work that continues later.** `create(persistent=True)` (Python; `persistent: true` in Node.js, `Persistent: true` in Go). A host that predates the option would create an ordinary session, so the SDKs check the reply, delete that session and raise `-32008` instead.
+- **The context is managed for you, inside a run too.** The context is append-only — what was sent is sent again unchanged, so the provider's automatic prompt caching hits on the prefix. When the request approaches the model's context window (75% of it by default), its older steps are summarized and the user message that started the run is kept as written. A `compacting` frame announces the summary, and a `context` frame after each model call tells you how large the context is and when that happened; a plugin that drives long work can record them and show them to the user.
+- **Plan for the run ending early.** A deployment, a network drop or the wall clock can end a run that was doing fine. The session keeps everything up to that point — including a tool call that was cut off, which is repaired before the next model call — so the recovery is another `run` on the same session saying "continue". Cancel the old run and confirm it is over with `agent/session.run.status` before starting the new one, and stop after a few attempts that made no progress.
+- **Work that outlives the invoke.** A run started from a background task keeps going after the `invoke` that started it has returned; the host serves its reverse RPCs with the Executa's [background credentials](/developers/tools/executa-lifecycle#background-execution). While runs are in flight, a Cloud Agent is not suspended — for up to 24 hours after a window of the App last called the Executa.
+- **The App's windows can watch.** Frames of a run no window started are pushed to every open window of the hosting App: [`anna.agent.onRunFrame`](/developers/apps/llm-and-agent#36-follow-runs-your-window-did-not-start-annaagentonrunframe). They are a live view, not a record — keep the record in your plugin.
+
+### Node.js and Go
+
+The same thing in the other two SDKs. Node.js mirrors the page SDK — `toolHandlers`, and `handler(args, { callId, name, runId })`:
+
+```js
+const { AgentSessionClient, bindInvoke } = require("@anna/executa-sdk");
+
+const agent = new AgentSessionClient();
+
+// stdin loop: responses, then notifications (live frames start the handlers)
+function onMessage(msg) {
+  if (!("method" in msg)) return agent.dispatchResponse(msg);
+  if (agent.dispatchNotification(msg)) return true;
+  return false;   // initialize / describe / invoke / ...
+}
+
+// inside an invoke
+async function fixTypos(params, doc) {
+  return bindInvoke(params, async () => {
+    const session = await agent.create({
+      tools: [{
+        name: "replace_text",
+        description: "Replace every occurrence of an exact substring in the document.",
+        inputSchema: {
+          type: "object",
+          properties: { find: { type: "string" }, replace: { type: "string" } },
+          required: ["find", "replace"],
+          additionalProperties: false,
+        },
+      }],
+      toolHandlers: {
+        replace_text: ({ find, replace }) => `Replaced ${doc.replaceAll(find, replace)} occurrence(s).`,
+      },
+    });
+    let reply = "";
+    for await (const frame of session.run({ content: "Fix the typos." })) {
+      if (frame.event === "delta") reply += frame.text;
+    }
+    await session.delete();
+    return reply;
+  });
+}
+```
+
+In Go a handler returns `(any, error)`: a string, an `agent.ToolResult{Content, Attachments}`, any JSON-serializable value, or an error to fail the call. `Run` blocks until the turn ends, so the stdin loop has to keep reading on another goroutine — a handler's result is answered through it:
+
+```go
+import (
+	"context"
+	"fmt"
+
+	"github.com/anna-executa/sdk/go/agent"
+)
+
+var client = agent.New(nil)
+
+// stdin loop, for every line:
+//   if client.DispatchResponse(raw) || client.DispatchNotification(raw) { continue }
+
+func fixTypos(ctx context.Context, invokeID string, doc *Document) (string, error) {
+	client.SetInvokeID(invokeID)
+	session, err := client.Create(agent.CreateOptions{
+		Tools: []map[string]any{{
+			"name":        "replace_text",
+			"description": "Replace every occurrence of an exact substring in the document.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"find":    map[string]any{"type": "string"},
+					"replace": map[string]any{"type": "string"},
+				},
+				"required":             []string{"find", "replace"},
+				"additionalProperties": false,
+			},
+		}},
+		ToolHandlers: map[string]agent.ToolHandler{
+			"replace_text": func(ctx context.Context, args map[string]any, call agent.ToolCall) (any, error) {
+				find, _ := args["find"].(string)
+				replace, _ := args["replace"].(string)
+				n, err := doc.ReplaceAll(find, replace)
+				if err != nil {
+					return nil, err // reported to the model as the tool's failure
+				}
+				return fmt.Sprintf("Replaced %d occurrence(s).", n), nil
+			},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	defer session.Delete()
+
+	result, err := session.Run(ctx, agent.RunOptions{Content: "Fix the typos."})
+	if err != nil {
+		return "", err
+	}
+	text, _ := result.Final["text"].(string)
+	return text, nil
+}
+```
+
+**Example**: [`anna-app-session-tools-demo`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/anna-app-session-tools-demo) runs the same three tools in the page or in its bundled Executa (`executas/session-tools-python`), switchable in the UI.
 
 ## Session ownership
 
@@ -170,7 +443,7 @@ Sessions that an App's page creates with `anna.agent.session(...)` are unaffecte
 | The invoke is hosted by | Tools a session created by your Executa resolves |
 |-------------------------|--------------------------------------------------|
 | An App | Exactly what a session created by that App's page resolves: server-side tools, plus the host-kit tools the **App** declares in `ui.host_api.agent.tools`. Nothing is inherited from the conversation. See [Tool surface — declaration is consent](/developers/apps/llm-and-agent#11-tool-surface-declaration-is-consent). |
-| The conversation | The Executa's own `agent_tools` declaration plus, by default, the conversation's tool kit (`granted_tools` is `["*"]`). |
+| The conversation | The Executa's own `agent_tools` declaration plus, by default, the conversation's tool kit (`granted_tools` starts with `"*"`). |
 
 `agent/session.catalog` answers "what would a session created right now resolve?" for the invoke you are in. Inside an App it reports that App's declaration — a host-kit tool the App did not declare shows `blocked_by: "manifest"`. In the conversation it adds `inherit_host_tools: true`, meaning sessions also get the conversation's tool kit, which the catalog does not enumerate.
 
@@ -221,17 +494,21 @@ Sessions created in the conversation behave as before. Sessions that an Executa 
 
 Each capability starts at these versions. On anything older, live frames fall back to the buffered response (see *Fallbacks*) and `agent/session.catalog` is rejected as an unknown method (`-32601`).
 
-| Capability | Production | `anna-app dev` | Python `executa-sdk` |
-|------------|------------|----------------|----------------------|
-| Live frames (`stream: true` → `agent/session.frame`) | The next Anna Agent release | CLI **0.1.68** (local runtime `0.2.0a39`) | **0.4.0** |
-| `agent/session.catalog` | The next Anna Agent release, together with the next Anna server release | CLI **0.1.68** (local runtime `0.2.0a39`) | **0.4.0** — `catalog()` |
-| `attach()` | Already available — it calls `agent/session.refresh` | CLI **0.1.68** (local runtime `0.2.0a39`) | **0.4.0** |
+| Capability | Production | `anna-app dev` | `executa-sdk` |
+|------------|------------|----------------|---------------|
+| Live frames (`stream: true` → `agent/session.frame`) | The next Anna Agent release | CLI **0.1.68** (local runtime `0.2.0a39`) | Python **0.4.0** |
+| `agent/session.catalog` | The next Anna Agent release, together with the next Anna server release | CLI **0.1.68** (local runtime `0.2.0a39`) | Python **0.4.0** — `catalog()` |
+| `attach()` | Already available — it calls `agent/session.refresh` | CLI **0.1.68** (local runtime `0.2.0a39`) | Python **0.4.0** |
 | Session ownership | The next Anna server release | CLI **0.1.68** — the page and its bundled Executas run as one dev App and share its sessions | — |
+| Session tools (`tools`, `tool_call`, `agent/session.tool_result`) | Anna server **1.1.0-beta.252** together with the next Anna Agent release | CLI **0.1.74** (local runtime `0.2.0a44`) | Python **0.5.0**, Node.js **0.3.0**, Go `agent` package |
+| Runs of more than 4096 frames (`frames_omitted`) | The next Anna Agent release | CLI **0.1.74** | Any version with live frames; Python **0.5.0**, Node.js **0.3.0** and the Go `agent` package also recover `final` for an unwired plugin |
+| Long runs (no time budget, token renewal), `persistent` | Anna server **1.1.0-beta.254** together with Anna Agent **1.1.0-beta.62** | CLI **0.1.75** (local runtime `0.2.0a45`) | Python **0.5.0**, Node.js **0.3.0**, Go `agent` package |
 
 Notes for the local tools:
 
-- Sessions minted by `anna-app dev` are dev sessions: their tools are not derived from your manifest declaration. Check the [migration](#migration-declare-the-tools-your-sessions-need) against the platform, not the harness.
-- `anna-app executa dev` runs a single Executa without an App. From CLI **0.1.68** it pushes live frames in real mode (a `--mock-agent` fixture is already the complete answer, so nothing is pushed live), but it only implements `create` / `run` / `cancel` / `history` / `delete` and `agent/complete` — use `anna-app dev` for everything else, including `agent/session.catalog` and `attach()`.
+- Sessions minted by `anna-app dev` are dev sessions: their tools are not derived from your manifest declaration. Check the [migration](#migration-declare-the-tools-your-sessions-need) against the platform, not the harness. For the same reason a dev session never inherits the conversation's tool kit — the name-conflict rule for session tools can only be observed on the platform.
+- `anna-app executa dev` runs a single Executa without an App. From CLI **0.1.68** it pushes live frames in real mode (a `--mock-agent` fixture is already the complete answer, so nothing is pushed live), but it only implements `create` / `run` / `cancel` / `history` / `delete` / `tool_result` (from CLI **0.1.74**) and `agent/complete` — use `anna-app dev` for everything else, including `agent/session.catalog` and `attach()`.
+- `anna-app dev` answers `agent/session.run.status` and `agent/session.frames` from its own process, not from the platform. From CLI **0.1.74** the status is the run's real outcome however long the run was and however many runs followed it, and `frames` replays a stream's newest 4096 frames (the platform archives the newest 20,000 per run). Earlier CLI versions report a run of more than 4096 frames as `running` forever, and report an old run as `running` again once 16 newer streams have started.
 - CLI **0.1.68** is also the first version in which `anna-app dev` and `anna-app executa dev` answer `run` in the production shape. Earlier versions of `anna-app dev` answered a bundled Executa with only `{stream_id, run_id}` and routed the frames to the page instead, reported `agent/session.history` as `not_supported`, and rejected `agent/session.list` / `refresh` / `run.status` / `frames` with `-32601` — upgrade rather than working around it.
 
 ## Error codes
@@ -244,8 +521,8 @@ Notes for the local tools:
 | `-32044` | `AGENT_UNKNOWN_SESSION`           | `app_session_uuid` not in the host cache       |
 | `-32045` | `AGENT_INVALID_UUID`              | uuid not owned by `(this user, this plugin)`   |
 | `-32046` | `AGENT_NEXUS_ERROR`               | Upstream nexus failure                         |
-| `-32047` | `AGENT_RUN_TOO_LARGE`             | Run exceeded the 4096-frame buffer cap         |
 | `-32048` | `AGENT_TOOL_NOT_GRANTED`          | Requested a tool outside the session's effective tool set (`granted_tools`) |
+| `-32049` | `TOOL_CALL_NOT_PENDING`           | `agent/session.tool_result` for a call that is no longer waiting — already answered, timed out, cancelled, or unknown. Safe to ignore |
 
 `AgentError` shares its base class with `SamplingError` in the Python / Node SDKs, so a single `except SamplingError` covers both surfaces.
 
@@ -276,6 +553,14 @@ session = await agent.attach(saved_uuid)
 # which tools would a session created in this invoke resolve?
 catalog = await agent.catalog()
 
+# a session with a tool of your own, executed in this process (see "Session tools")
+session = await agent.create(
+    tools=[{"name": "count_words", "description": "Count the words in a text exactly.",
+            "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}},
+                            "required": ["text"], "additionalProperties": False}}],
+    tool_handlers={"count_words": lambda args, call: {"words": len(args["text"].split())}},
+)
+
 # single-turn (L1) — sugar over sampling
 res = await agent.complete(
     messages=[{"role": "user", "content": {"type": "text", "text": "Summarize: ..."}}],
@@ -296,7 +581,8 @@ Messages that do carry a `method` go to `agent.dispatch_notification(msg)` first
 Two complete examples:
 
 - [`examples/anna-app-session-demo`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/anna-app-session-demo) — the authoritative session example: an App that drives every session method over both channels (the page's Host API and a bundled Executa's reverse RPC) and continues the same session across them.
-- [`examples/python/executa-agent-demo/`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/python/executa-agent-demo) — a minimal standalone plugin (manifest, both tools `ask_agent` and `ask_complete`).
+- [`examples/python/executa-agent-demo/`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/python/executa-agent-demo) — a minimal standalone plugin (manifest, and the tools `ask_agent`, `ask_complete` and `ask_with_tools`).
+- [`examples/anna-app-session-tools-demo`](https://github.com/whtcjdtc2007/anna-executa-examples/tree/main/examples/anna-app-session-tools-demo) — session tools executed in the page or in a bundled Executa.
 
 ## Symmetry with anna-app
 
@@ -317,15 +603,35 @@ await session.delete();
 | Language | Entry point                                                                                                                                       |
 |----------|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | Python   | [`executa_sdk.AgentSessionClient`](https://github.com/whtcjdtc2007/anna-executa-examples/blob/main/sdk/python/executa_sdk/agent.py)               |
-| Node.js  | _(planned for v2.2)_                                                                                                                              |
-| Go       | _(planned for v2.2)_                                                                                                                              |
+| Node.js  | [`AgentSessionClient`](https://github.com/whtcjdtc2007/anna-executa-examples/blob/main/sdk/nodejs/agent.js) in `@anna/executa-sdk` ≥ 0.3.0          |
+| Go       | [`agent.Client`](https://github.com/whtcjdtc2007/anna-executa-examples/blob/main/sdk/go/agent/agent.go) — package `sdk/go/agent`                    |
+
+The three SDKs expose the same methods and behave the same way:
+
+| Python | Node.js | Go | Reverse RPC |
+|--------|---------|----|-------------|
+| `client.create` | `create` | `Create` | `agent/session.create` |
+| `client.attach` | `attach` | `Attach` | `agent/session.refresh` |
+| `client.catalog` | `catalog` | `Catalog` | `agent/session.catalog` |
+| `client.list` | `list` | `List` | `agent/session.list` |
+| `client.refresh` / `session.refresh` | `refresh` | `Refresh` | `agent/session.refresh` |
+| `client.frames` | `frames` | `Frames` | `agent/session.frames` |
+| `client.complete` | `complete` | `Complete` | `agent/complete` |
+| `session.run` | `run` | `Run` | `agent/session.run` + `agent/session.frame` |
+| `session.cancel` | `cancel` | `Cancel` | `agent/session.cancel` |
+| `session.run_status` | `runStatus` | `RunStatus` | `agent/session.run.status` |
+| `session.history` | `history` | `History` | `agent/session.history` |
+| `session.delete` | `delete` | `Delete` | `agent/session.delete` |
+| `session.tool_result` | `toolResult` | `SubmitToolResult` | `agent/session.tool_result` |
+
+`run` yields frames from an async iterator in Python and Node.js. In Go, `Run` blocks until the response arrives and hands each frame to `RunOptions.OnFrame`, in order and exactly once.
 
 ## Common pitfalls
 
 - **Always declare both `llm.sample` and `llm.agent.auto`.** L1 (`agent/complete`) is gated by `llm.sample`; L2 by `llm.agent.auto`. Missing either gives `-32041` with no further hint.
 - **Re-attach a stored `app_session_uuid` before you use it.** The host's token cache is in-process, so after the host restarts — or for a session you did not create — `run` / `cancel` / `history` fail as an unknown session until you call `agent.attach(uuid)` (`agent/session.refresh`). If the session has expired, create a new one.
 - **Don't `process.exit()` between `create` and `delete`.** Same rule as sampling — the dispatch loop must stay alive.
-- **Treat `AGENT_RUN_TOO_LARGE` as terminal.** Shrink the workload (lower `max_tokens`, narrower toolset) rather than retrying.
+- **A run of more than 4096 frames needs live frames.** If it ends with `-32046` and `…could not be delivered live…`, do not retry as is: send `stream: true` and route notifications to the SDK (see [Limits and recovery](#limits-and-recovery)).
 
 ## See also
 

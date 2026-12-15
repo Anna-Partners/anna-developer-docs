@@ -6,7 +6,7 @@
       "name": "agent.session.create",
       "kind": "Host API method · iframe surface",
       "group": "Agent",
-      "since": "Introduced anna-app-runtime v0.2.0 · current v0.13.0 / dispatcher 0.17.0",
+      "since": "Introduced anna-app-runtime v0.2.0 · current v0.33.0 / dispatcher 0.40.0 (`tools` — custom tools, host ≥ 1.1.0-beta.250)",
       "direction": "Bundle (iframe) → Host RPC → app_llm_facade.agent_session_create → AnnaAppSession (kind=agent) + cached app_session_token",
       "summary": "Mint a server-side `AnnaAppSession` (kind=`agent`) bound to the current `(user, app, window)` triple. Returns an `app_session_uuid` the bundle threads through every subsequent `run` / `cancel` / `history` / `delete` call. The underlying capability token is cached in `_aps_token_cache[uuid]` for its TTL — the iframe never sees it.",
       "wire": {
@@ -14,7 +14,7 @@
         "auth": "Handled by the host page — the bundle never sees the token. Transport details (`POST /api/v1/anna-apps/runtime/rpc`, `X-Anna-App-Token`, envelope wrapping) are described once in the section overview.",
         "streaming": false
       },
-      "signature": "anna.agent.session.create(args: {submode: 'auto'|'fixed', fixed_client_id?: string, label?: string, systemPrompt?: string, quotaCaps?: {allowed_tools?: string[], inherit_host_tools?: boolean}}, opts?: {timeoutMs?: number}) => Promise<{app_session_uuid: string, expires_in: number, submode: 'auto'|'fixed', fixed_client_id: string|null, system_prompt: string|null, granted_tools: string[], inherit_host_tools: boolean}>",
+      "signature": "anna.agent.session.create(args: {submode: 'auto'|'fixed', fixed_client_id?: string, label?: string, systemPrompt?: string, quotaCaps?: {allowed_tools?: string[], inherit_host_tools?: boolean}, tools?: {name: string, description: string, inputSchema?: object}[], persistent?: boolean}, opts?: {timeoutMs?: number}) => Promise<{app_session_uuid: string, expires_in: number, submode: 'auto'|'fixed', fixed_client_id: string|null, system_prompt: string|null, granted_tools: string[], inherit_host_tools: boolean, persistent: boolean}>",
       "params": [
         {
           "name": "submode",
@@ -58,13 +58,39 @@
           "notes": [
             "Deprecated keys are accepted-and-ignored (server logs a warning; never a 400) — existing apps keep working unchanged.",
             "Requesting a tool name the manifest does not declare silently intersects it away — use `agent.session.catalog()` to check `blocked_by` before creating the session.",
-            "There is no per-session token ceiling any more; the spend guardrail is the user's CU pool plus the per-call worst-case quota precheck."
+            "There is no per-session token ceiling any more; the spend guardrail is the user's CU pool plus the per-call worst-case quota precheck.",
+            "`allowed_tools` filters platform tools only — custom `tools` given in the same call are not affected by it."
+          ]
+        },
+        {
+          "name": "tools",
+          "type": "{name, description, inputSchema?}[]",
+          "required": false,
+          "summary": "Custom tools for this session (dispatcher ≥ 0.40.0, forum #541): functions of your own page that the model may call. The definition is what the model sees; execution happens in your app — the run emits a `tool_call` frame and you answer with `agent.session.tool_result` (the SDK helper does both when you pass `toolHandlers`). Stored with the session and fixed for its lifetime; no manifest entry, no user consent.",
+          "notes": [
+            "`name`: `^[A-Za-z][A-Za-z0-9_]{0,63}$`, unique in the session, and not the name of a platform tool.",
+            "`description`: 1–1 024 characters; the reserved markers rejected in `systemPrompt` are rejected here too.",
+            "`inputSchema`: JSON Schema (2020-12) with top-level `type: \"object\"`; omit for a tool without arguments. The host validates the model's arguments against it before dispatching. `pattern` is passed to the model but not enforced by the host; `patternProperties` is rejected; `$ref` resolves inside the schema only.",
+            "Unknown keys in a definition are rejected. All definitions together ≤ 32 KB serialized (they are sent with every model call).",
+            "Any violation → `APP_INVALID_REQUEST`; the message names the item (`tools[2].name …`).",
+            "`toolHandlers` is an SDK-only option of `anna.agent.session({...})` — functions cannot cross postMessage, so it is not a wire field of `agent.session.create`."
+          ]
+        },
+        {
+          "name": "persistent",
+          "type": "boolean",
+          "required": false,
+          "summary": "A session for work the user comes back to (dispatcher ≥ 0.41.0, SDK ≥ 0.34.0): it expires after 30 days without use instead of 30 minutes, and has no 24-hour cap.",
+          "notes": [
+            "The reply carries `persistent: true`; `agent.session.refresh` then reports `max_lifetime_at: null`.",
+            "A host that predates the option ignores it and would mint an ordinary session. The SDK's `anna.agent.session({persistent: true})` checks the reply, deletes that session and rejects with `not_supported`.",
+            "`delete` the session when its owner is done."
           ]
         }
       ],
       "returns": {
         "type": "{app_session_uuid, expires_in, submode, fixed_client_id, system_prompt, granted_tools, inherit_host_tools}",
-        "desc": "• `app_session_uuid`: `aps_`-prefixed uuid; thread through every subsequent agent call.\n• `expires_in`: TTL in seconds for the cached capability token (`_cache_aps_token` stores `ttl - 30s` to refresh slightly early). For absolute deadlines (`expires_at` / `max_lifetime_at` / `session_expires_in`) call `agent.session.refresh`.\n• `submode` / `fixed_client_id`: echoed back so the SDK can stash them on the `AgentSession` wrapper.\n• `system_prompt`: the validated per-session system prompt persisted on the row (or `null`).\n• `granted_tools`: the tool surface resolved for this session at creation time — `quotaCaps.allowed_tools ∩ (server_side ∪ (host_kit ∩ manifest ui.host_api.agent.tools))` (`\"*\"` = every host-kit tool). Runtime-accurate, NOT a raw manifest echo; identical for every user of the same app version.\n• `inherit_host_tools`: always `false` for app sessions (the inherit request semantics were removed — declaration-is-consent). When `granted_tools` is empty the agent is text-only (watch for the `run_meta` `NO_TOOLS_AVAILABLE` warning frame): declare the host-kit tools you need in `ui.host_api.agent.tools`."
+        "desc": "• `app_session_uuid`: `aps_`-prefixed uuid; thread through every subsequent agent call.\n• `expires_in`: TTL in seconds for the cached capability token (`_cache_aps_token` stores `ttl - 30s` to refresh slightly early). For absolute deadlines (`expires_at` / `max_lifetime_at` / `session_expires_in`) call `agent.session.refresh`.\n• `submode` / `fixed_client_id`: echoed back so the SDK can stash them on the `AgentSession` wrapper.\n• `system_prompt`: the validated per-session system prompt persisted on the row (or `null`).\n• `granted_tools`: the tool surface resolved for this session at creation time — `quotaCaps.allowed_tools ∩ (server_side ∪ (host_kit ∩ manifest ui.host_api.agent.tools))` (`\"*\"` = every host-kit tool). Runtime-accurate, NOT a raw manifest echo; identical for every user of the same app version. Custom tool names (`tools`) are appended after the platform tools.\n• `inherit_host_tools`: always `false` for app sessions (the inherit request semantics were removed — declaration-is-consent). When `granted_tools` is empty the agent is text-only (watch for the `run_meta` `NO_TOOLS_AVAILABLE` warning frame): declare the host-kit tools you need in `ui.host_api.agent.tools`."
       },
       "errors": [
         {
@@ -90,7 +116,7 @@
         {
           "name": "APP_INVALID_REQUEST",
           "code": "APP_INVALID_REQUEST",
-          "desc": "Facade-side validation failure (e.g. `fixed_client_id` does not exist on this user's Executa list). `details.jsonrpc_code = -32004`."
+          "desc": "Facade-side validation failure (e.g. `fixed_client_id` does not exist on this user's Executa list, or a `tools` definition breaks a rule — the message names the item). `details.jsonrpc_code = -32004`."
         },
         {
           "name": "not_found",
@@ -103,12 +129,13 @@
           "desc": "Local-dev harness without an agent bridge."
         }
       ],
-      "example": "// Auto-submode: lean sandbox; doc_read is server-side, so nothing to declare.\nconst sess = await anna.agent.session.create({\n  submode: \"auto\",\n  label: \"daily-summary\",\n  quotaCaps: { allowed_tools: [\"doc_read\"] },  // narrows the effective surface\n});\n// → { app_session_uuid: \"aps_…\", expires_in: 3600, submode: \"auto\",\n//     fixed_client_id: null, granted_tools: [\"doc_read\"], inherit_host_tools: false }\n\n// Fixed-submode: pin to one Executa.\nconst pinned = await anna.agent.session.create({\n  submode: \"fixed\",\n  fixed_client_id: \"executa-write-notes-abc123\",\n});\n",
+      "example": "// Auto-submode: lean sandbox; doc_read is server-side, so nothing to declare.\nconst sess = await anna.agent.session.create({\n  submode: \"auto\",\n  label: \"daily-summary\",\n  quotaCaps: { allowed_tools: [\"doc_read\"] },  // narrows the effective surface\n});\n// → { app_session_uuid: \"aps_…\", expires_in: 3600, submode: \"auto\",\n//     fixed_client_id: null, granted_tools: [\"doc_read\"], inherit_host_tools: false }\n\n// Fixed-submode: pin to one Executa.\nconst pinned = await anna.agent.session.create({\n  submode: \"fixed\",\n  fixed_client_id: \"executa-write-notes-abc123\",\n});\n\n// Custom tools: your page's own functions. The SDK helper strips `toolHandlers`\n// before the RPC and answers every `tool_call` frame with the handler's result.\nconst editor = await anna.agent.session({\n  submode: \"auto\",\n  tools: [{\n    name: \"read_document\",\n    description: \"Read the current document. Returns numbered lines.\",\n    inputSchema: { type: \"object\", properties: {}, additionalProperties: false },\n  }],\n  toolHandlers: { read_document: () => documentService.read() },\n});\n// editor.granted_tools → [\"doc_read\", …, \"read_document\"]\n",
       "limitations": [
         "`AnnaAppSession` rows accumulate — call `agent.session.delete` (or rely on `expires_in`) to avoid leaking entries in admin views.",
         "`granted_tools` is resolved at creation as `requested ∩ (server_side ∪ (host_kit ∩ manifest.agent.tools))` — declaration-is-consent for local-device tools, no per-tool user toggle, so the surface is identical for every user of the same app version. Host-kit tools (fs / exec / browser) still need the user's agent online to actually execute.",
         "`quotaCaps.allowed_tools` cannot add undeclared host-kit tools — they are silently intersected away (declare them in `ui.host_api.agent.tools`, or declare `[\"*\"]`, and republish). Server-side tools are always eligible.",
-        "The high-level SDK helper `await anna.agent.session({...})` (note: callable, no `.create`) returns a JS `AgentSession` instance with `.run()` / `.cancel()` / `.history()` / `.delete()` methods bound to the new uuid — prefer it over manual uuid threading."
+        "The high-level SDK helper `await anna.agent.session({...})` (note: callable, no `.create`) returns a JS `AgentSession` instance with `.run()` / `.cancel()` / `.history()` / `.delete()` methods bound to the new uuid — prefer it over manual uuid threading.",
+        "Custom `tools` are fixed when the session is created — create another session for a different set (one run can narrow by name with `allowed_tools`). They are available to agent sessions an App creates; a host older than dispatcher 0.40.0 ignores the field, which the SDK helper turns into a `not_supported` rejection (it deletes the tool-less session) rather than a silently tool-less agent."
       ]
     },
     {
@@ -196,7 +223,7 @@
           "name": "recursion_limit",
           "type": "number (int)",
           "required": false,
-          "summary": "LangGraph max recursion depth. Default **8** — increase for long tool-chain workflows; the facade caps server-side via LangGraph config."
+          "summary": "Step limit for this run. Omit it and the run takes as many steps as the user's own agent setting allows (200 by default); a larger value raises the limit for this run, up to 10 000 (dispatcher ≥ 0.41.0 — earlier hosts ignored it)."
         },
         {
           "name": "systemPrompt",
@@ -208,7 +235,7 @@
           "name": "allowed_tools",
           "type": "string[]",
           "required": false,
-          "summary": "Tighten the tool surface for this single run (subset of `granted_tools` returned by `create`). SDK accepts `allowedTools` alias. Useful for \"safe mode\" / read-only runs."
+          "summary": "Tighten the tool surface for this single run (subset of `granted_tools` returned by `create`). SDK accepts `allowedTools` alias. Useful for \"safe mode\" / read-only runs. Custom tools (session `tools`) are narrowed by name the same way."
         },
         {
           "name": "modelPreferences",
@@ -243,7 +270,7 @@
       ],
       "returns": {
         "type": "{stream_id: string, run_id: string}",
-        "desc": "Synchronous acknowledgement. **Bytes flow over the `rpc.stream` event topic, not as the resolved value.**\n\n• `stream_id`: dispatcher-allocated `strm_<hex16>`; the SDK uses this to route incoming `rpc.stream` frames into the right `AgentRunStream`. The store's `agent_session_run` returns only `run_id`; the dispatcher fills `stream_id` via `setdefault` on the way out — never override it from the store side or the SDK will lose frames.\n• `run_id`: echo of the caller-supplied id (or the auto-generated uuid). Carry forward to `cancel`.\n\n**Stream frame payload shapes** (what your `for await (const frame of stream)` loop actually sees):\n\n• Status frames (seq 0 from the API, then from the worker): `{event: 'queued', task_id}`, `{event: 'started'}`, `{event: 'keepalive'}` — the worker heartbeats every 10 s of frame silence, so a healthy-but-slow run is distinguishable from a dead stream.\n• `{event: 'run_meta', run_id, granted_tools, model, provider, max_output_tokens, thinking?, warnings?}` — the tool surface actually granted to THIS run, plus the model the server ACTUALLY routed to (host ≥ 1.1.0-beta.155, forum #270). `max_output_tokens` (host ≥ 1.1.0-beta.200, forum #403) is the effective per-call output budget for THIS run — `min(maxTokens ∥ model output cap, 65 536)` further clamped to the model's context-budget reserve (10 % of context, max 65 536; e.g. 65 536 on 1M-context models, 20 000 on 200K-context models). There is no per-session aggregate ceiling. `thinking` (`@anna-ai/app-schema` ≥ 0.32.0, forum #454) is `{requested, effective: {enabled, effort?, budgetTokens?}, applied, reason, warning?}` — the reasoning control applied to every model call in this run (`reason: 'provider_default'` when you omitted `thinking`; `'mandatory'` when the model cannot disable it). `model` is the routable name — same convention as `llm.complete`'s `model` — and is injected by the worker AFTER model resolution (including the worker-side fallback when the dispatched model is unavailable), so it is authoritative: compare it against your `modelPreferences` hint BEFORE consuming tokens. Check `warnings` for `NO_TOOLS_AVAILABLE`.\n• Model/tool activity: `{event: 'sse', choices: [{delta: {…}, index: 0}]}` — OpenAI-style deltas, NOT `model_token` frames. `delta` carries ONE of: `content` (assistant text), `thinking` (reasoning tokens), `tool_start: {id, name, input}`, `tool_end: {id, name, output}`, `task_complete: {task_id, status, model, provider, stop_reason, truncated, max_output_tokens, token_usage}` (success terminal marker; `model`/`provider` echo the actually-routed model so usage/cost can be attributed — forum #270). **`status: 'completed'` ONLY means the graph finished normally.** Check `truncated` (= `stop_reason === 'maxTokens'`, host ≥ 1.1.0-beta.200) to detect that the FINAL assistant message hit the per-call output cap — the text is incomplete and `history()` stores it as-is. `stop_reason` uses the same set as `llm.complete`'s `stopReason`: `endTurn | maxTokens | contentFilter | toolUse`. Before beta.200 these fields are absent and truncation was undetectable (forum #403), `task_cancelled: {task_id, reason}`.\n• In-run errors: `{event: 'sse', error: <message>, error_type, task_id, is_retryable?}` — `error_type` ∈ `empty_completion` (run produced NO assistant text and NO tool calls; retryable), `quota_exhausted`, `recursion_limit`, `context_overflow`, provider classes.\n• Gate/infra errors: `{event: 'error', code, message}` — e.g. dispatch rejection (`APP_*`), `queue_timeout` (not claimed by a worker within 120 s), `timeout` (30 min execution cap), `session_revoked`, `internal`.\n• Terminal: `{event: 'end', run_id}` with `done: true` — ALWAYS emitted exactly once, on success, error, cancellation and crash alike.\n\nA run that ends WITHOUT any assistant `content` delta and WITHOUT any `tool_start` is never reported as a bare success: since forum #191 the worker converts it into an `error_type: 'empty_completion'` frame."
+        "desc": "Synchronous acknowledgement. **Bytes flow over the `rpc.stream` event topic, not as the resolved value.**\n\n• `stream_id`: dispatcher-allocated `strm_<hex16>`; the SDK uses this to route incoming `rpc.stream` frames into the right `AgentRunStream`. The store's `agent_session_run` returns only `run_id`; the dispatcher fills `stream_id` via `setdefault` on the way out — never override it from the store side or the SDK will lose frames.\n• `run_id`: echo of the caller-supplied id (or the auto-generated uuid). Carry forward to `cancel`.\n\n**Stream frame payload shapes** (what your `for await (const frame of stream)` loop actually sees):\n\n• Status frames (seq 0 from the API, then from the worker): `{event: 'queued', task_id}`, `{event: 'started'}`, `{event: 'keepalive'}` — the worker heartbeats every 10 s of frame silence, so a healthy-but-slow run is distinguishable from a dead stream.\n• `{event: 'run_meta', run_id, granted_tools, model, provider, max_output_tokens, thinking?, warnings?}` — the tool surface actually granted to THIS run, plus the model the server ACTUALLY routed to (host ≥ 1.1.0-beta.155, forum #270). `max_output_tokens` (host ≥ 1.1.0-beta.200, forum #403) is the effective per-call output budget for THIS run — `min(maxTokens ∥ model output cap, 65 536)` further clamped to the model's context-budget reserve (10 % of context, max 65 536; e.g. 65 536 on 1M-context models, 20 000 on 200K-context models). There is no per-session aggregate ceiling. `thinking` (`@anna-ai/app-schema` ≥ 0.32.0, forum #454) is `{requested, effective: {enabled, effort?, budgetTokens?}, applied, reason, warning?}` — the reasoning control applied to every model call in this run (`reason: 'provider_default'` when you omitted `thinking`; `'mandatory'` when the model cannot disable it). `model` is the routable name — same convention as `llm.complete`'s `model` — and is injected by the worker AFTER model resolution (including the worker-side fallback when the dispatched model is unavailable), so it is authoritative: compare it against your `modelPreferences` hint BEFORE consuming tokens. Check `warnings` for `NO_TOOLS_AVAILABLE`.\n• Model/tool activity: `{event: 'sse', choices: [{delta: {…}, index: 0}]}` — OpenAI-style deltas, NOT `model_token` frames. `delta` carries ONE of: `content` (assistant text), `thinking` (reasoning tokens), `tool_start: {id, name, input}`, `tool_end: {id, name, output}`, `task_complete: {task_id, status, model, provider, stop_reason, truncated, max_output_tokens, token_usage}` (success terminal marker; `model`/`provider` echo the actually-routed model so usage/cost can be attributed — forum #270). **`status: 'completed'` ONLY means the graph finished normally.** Check `truncated` (= `stop_reason === 'maxTokens'`, host ≥ 1.1.0-beta.200) to detect that the FINAL assistant message hit the per-call output cap — the text is incomplete and `history()` stores it as-is. `stop_reason` uses the same set as `llm.complete`'s `stopReason`: `endTurn | maxTokens | contentFilter | toolUse`. Before beta.200 these fields are absent and truncation was undetectable (forum #403), `task_cancelled: {task_id, reason}`.\n• `{event: 'tool_call', call_id, name, arguments, timeout_ms}` (dispatcher ≥ 0.40.0, sessions created with `tools`) — the model picked a custom tool and the host is waiting for your app to run it. Answer with `agent.session.tool_result` (the SDK does when you passed `toolHandlers`). `call_id` equals the `id` of the matching `tool_start` / `tool_end` deltas; their order relative to `tool_call` is not guaranteed. Arguments that do not match the tool's `inputSchema` never produce this frame — the model gets the validation error and `tool_end` carries `is_error: true`. Unanswered after `timeout_ms` (120 s), the call fails to the model as a timeout and the run continues.\n• In-run errors: `{event: 'sse', error: <message>, error_type, task_id, is_retryable?}` — `error_type` ∈ `empty_completion` (run produced NO assistant text and NO tool calls; retryable), `quota_exhausted`, `recursion_limit`, `context_overflow`, provider classes.\n• Gate/infra errors: `{event: 'error', code, message}` — e.g. dispatch rejection (`APP_*`), `queue_timeout` (not claimed by a worker within 120 s), `timeout` (30 min execution cap), `session_revoked`, `internal`.\n• Terminal: `{event: 'end', run_id}` with `done: true` — ALWAYS emitted exactly once, on success, error, cancellation and crash alike.\n\nA run that ends WITHOUT any assistant `content` delta and WITHOUT any `tool_start` is never reported as a bare success: since forum #191 the worker converts it into an `error_type: 'empty_completion'` frame."
       },
       "errors": [
         {
@@ -308,7 +335,105 @@
         "`recursion_limit` only bounds LangGraph node count; per-tool wall-clock is enforced by `tools.invoke` (default 65 s).",
         "Per-call deadline default is `DEFAULT_TIMEOUTS_BY_NS.agent = 300_000` ms — but that's the ack timeout, NOT the run timeout. A long-running stream keeps the iframe iterator alive indefinitely until the pump emits `done`.",
         "Per-call output cap is platform ∩ model: `min(maxTokens ∥ model output cap, 65 536)` clamped to the context-budget reserve (10 % of context, ≤ 65 536) — see `run_meta.max_output_tokens`. `maxTokens` can only lower it. For outputs that may exceed it, generate in sections (one slide / one file per run), detect `task_complete.truncated` and continue in the same session, or switch to `llm.stream` (65 536 ceiling, explicit `maxTokens`, `stopReason`). Hosts beta.179–beta.199 silently capped every call at 8 192 with no signal (forum #403).",
-        "`thinking` defaults to the **provider's own setting** on agent runs (not forced off like `llm.complete` / `llm.stream`); reasoning tokens count inside the per-call cap on DashScope / Qwen. Pass `thinking: false` for tool-heavy runs on small caps, and read `run_meta.thinking` to see what was applied (forum #454)."
+        "`thinking` defaults to the **provider's own setting** on agent runs (not forced off like `llm.complete` / `llm.stream`); reasoning tokens count inside the per-call cap on DashScope / Qwen. Pass `thinking: false` for tool-heavy runs on small caps, and read `run_meta.thinking` to see what was applied (forum #454).",
+        "A run may last up to **4 hours**; one still going then ends with an `error` frame, `code: 'timeout'`. The session keeps everything up to that point — run again to continue.",
+        "A run started by one of the App's Executas has no owning window. Its frames are delivered to every open window of the App through `anna.agent.onRunFrame(({appSessionUuid, runId, streamId, seq, frame, done}) => …)` (SDK ≥ 0.34.0); a window that opens mid-run first receives the archived frames (up to 30 minutes back)."
+      ]
+    },
+    {
+      "slug": "agent-session-tool-result",
+      "name": "agent.session.tool_result",
+      "kind": "Host API method · iframe surface",
+      "group": "Agent",
+      "since": "Introduced anna-app-runtime v0.33.0 / dispatcher 0.40.0 (host ≥ 1.1.0-beta.250)",
+      "direction": "Bundle (iframe) → Host RPC → app_llm_facade.agent_tool_result → the waiting tool call inside the agent worker",
+      "summary": "Answer one custom tool call of a running `agent.session.run`. A session created with `tools` makes the run emit `{event: 'tool_call', call_id, name, arguments, timeout_ms}` when the model picks one of them; the app runs the tool and hands the result back here, and the host continues the same run with it. The SDK calls this for you when the session was created with `toolHandlers` — call it directly only if you handle `tool_call` frames yourself.",
+      "wire": {
+        "json_rpc_method": "agent.session.tool_result",
+        "auth": "Handled by the host page — the bundle never sees the token. See section overview. HTTP twin for token holders: `POST /api/v1/copilot/app/agent/tool_result` with the `app_session_token` bearer.",
+        "streaming": false
+      },
+      "signature": "anna.agent.session.toolResult(args: {app_session_uuid: string, call_id: string, content?: string, attachments?: Attachment[], is_error?: boolean}, opts?: {timeoutMs?: number}) => Promise<{accepted: true, truncated: boolean}>",
+      "params": [
+        {
+          "name": "app_session_uuid",
+          "type": "string (aps_…)",
+          "required": true,
+          "summary": "The session the run belongs to. `invalid_arg` if missing or not `aps_`-prefixed."
+        },
+        {
+          "name": "call_id",
+          "type": "string",
+          "required": true,
+          "summary": "`call_id` of the `tool_call` frame being answered (equal to the `id` of the matching `tool_start` / `tool_end` deltas). `invalid_arg` if missing."
+        },
+        {
+          "name": "content",
+          "type": "string",
+          "required": false,
+          "default": "\"\"",
+          "summary": "The tool result as text — or the error message when `is_error` is true. Longer than 50 000 characters is truncated with a `…[truncated: kept N of M chars]` marker (the response reports `truncated: true`); it is never rejected for length, so the run always continues."
+        },
+        {
+          "name": "attachments",
+          "type": "Attachment[] — {type, url | data, filename?, detail?}",
+          "required": false,
+          "summary": "Images returned by the tool, in the same shape and with the same checks as `agent.session.run` `attachments` (image/* only, ≤ 6, SSRF-guarded URLs or base64 `data`). A vision model sees them directly on its next step; a model without vision gets the text plus a note that the images were omitted.",
+          "notes": [
+            "At most 6 tool-result images are shown to the model per turn."
+          ]
+        },
+        {
+          "name": "is_error",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "summary": "The tool failed. `content` is reported to the model as the error; it may correct its arguments and call again."
+        }
+      ],
+      "returns": {
+        "type": "{accepted: true, truncated: boolean}",
+        "desc": "• `accepted`: the result was handed to the waiting call.\n• `truncated`: `content` exceeded 50 000 characters and was cut.\n\nThe run then emits `tool_end {id: call_id, name, output, is_error?}` and the model continues."
+      },
+      "errors": [
+        {
+          "name": "invalid_arg",
+          "code": "invalid_arg",
+          "desc": "`app_session_uuid` or `call_id` missing / wrong shape."
+        },
+        {
+          "name": "tool_call_not_pending",
+          "code": "tool_call_not_pending",
+          "desc": "The call is not waiting for an answer: already answered (first answer wins), timed out, cancelled with its run, or unknown. **Safe to ignore.** `details.jsonrpc_code = -32021`; over HTTP it is 409 `APP_TOOL_CALL_NOT_PENDING`."
+        },
+        {
+          "name": "APP_INVALID_REQUEST",
+          "code": "APP_INVALID_REQUEST",
+          "desc": "`content` is not a string, `is_error` is not a boolean, or `attachments` fails the image checks. The call stays pending — you can answer again. `details.jsonrpc_code = -32004`."
+        },
+        {
+          "name": "session_expired",
+          "code": "session_expired",
+          "desc": "The session is gone (revoked or past its idle / hard deadline)."
+        },
+        {
+          "name": "permission_denied",
+          "code": "permission_denied",
+          "desc": "Session belongs to a different user."
+        },
+        {
+          "name": "not_implemented",
+          "code": "not_implemented",
+          "desc": "Host runtime predates dispatcher 0.40.0."
+        }
+      ],
+      "example": "// Without toolHandlers: run the tool yourself and answer the frame.\nconst session = await anna.agent.session({ submode: \"auto\", tools: TOOLS });\nfor await (const frame of session.run({ content: \"Summarise the document.\" })) {\n  if (frame.event !== \"tool_call\") continue;\n  let answer;\n  try {\n    answer = { content: await runTool(frame.name, frame.arguments) };\n  } catch (e) {\n    answer = { content: String(e.message || e), is_error: true };\n  }\n  anna.agent.session\n    .toolResult({ app_session_uuid: session.app_session_uuid, call_id: frame.call_id, ...answer })\n    .catch((e) => { if (e.code !== \"tool_call_not_pending\") throw e; });\n}\n",
+      "limitations": [
+        "One answer per call. A second answer, or one that arrives after `timeout_ms` (120 s), is refused with `tool_call_not_pending` and changes nothing — the model has already been told the outcome.",
+        "Results are not streamed: send the whole result in one call. Non-image attachments are not supported.",
+        "Calls in flight when the page reloads cannot be answered by the new page's handlers automatically — they time out and the run ends normally; start the next run after re-binding with `anna.agent.session.attach(uuid, { toolHandlers })`.",
+        "If realtime frames are delayed and recovered by polling (`agent.session.frames`), a `tool_call` frame can reach the app after its timeout; the late answer is then refused and the model sees a timeout.",
+        "In `anna-app dev --mock-llm`, `tool_call` frames replay from the fixture and your handlers really run, but their results are discarded (the following frames come from the fixture)."
       ]
     },
     {

@@ -4,7 +4,7 @@ description: "Develop apps that call llm.complete or anna.agent.session against 
 section: apps
 slug: local-dev-llm
 order: 17
-updated: 2026-11-02
+updated: 2026-12-04
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -129,6 +129,18 @@ Each line of the JSONL fixture is a `MockEntry`:
   in order; the harness adds a final `done: true` terminator.
 - If no entry matches, the harness returns a generic echo so your app
   never crashes mid-demo.
+- **Custom tools** (`@anna-ai/cli` ≥ 0.1.73 — see
+  [Custom tools](/developers/apps/llm-and-agent#307-custom-tools-your-apps-own-functions-as-tools)):
+  put `tool_call` frames in the run's `events` and your `toolHandlers`
+  really run against the page. Their results are discarded — the frames
+  that follow come from the fixture — and `session.tool_result` answers
+  `{accepted: true, truncated: false}` unless a fixture line says otherwise.
+  Without a `session.create` fixture the harness grants the tools you
+  requested.
+
+  ```jsonl
+  {"ns":"agent","method":"session.run","events":[{"payload":{"event":"tool_call","call_id":"mock-call-1","name":"read_document","arguments":{},"timeout_ms":120000}},{"payload":{"event":"sse","choices":[{"delta":{"content":"Done."},"index":0}]}}]}
+  ```
 
 This mode is what CI uses — see
 [tests/llm-bridge.test.ts](https://github.com/talentai/anna-app-cli/blob/main/tests/llm-bridge.test.ts).

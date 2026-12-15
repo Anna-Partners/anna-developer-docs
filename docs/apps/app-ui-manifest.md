@@ -4,7 +4,7 @@ description: "The `ui` section of a schema ≥ 2 manifest: bundle, views, the cr
 section: apps
 slug: app-ui-manifest
 order: 10
-updated: 2026-11-24
+updated: 2026-12-09
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -136,6 +136,9 @@ The publish validator emits non-blocking lint warnings when these baselines are 
 | `credentials` | array of **provider ids** (e.g. `"google"`) | Third-party accounts your iframe may read via `credentials.list_accounts` / `credentials.get_token`. The user must also have connected the provider on the platform. An undeclared provider → `permission_denied` |
 | `share` | `true` | Public share links: `share.*` publishes static snapshots to platform-hosted public URLs. Undeclared → `share_not_declared`. See [Public share links](/developers/apps/app-public-share) |
 | `conversation` | `true` | Durable conversations: `conversation.*` runs long-lived threads with the user's memory, persona and full agent. Undeclared → `conversation_not_declared`. See [Durable conversations](/developers/apps/app-ui-conversation) |
+| `peers` | `true` | Cross-user messaging: `peers.*` exchanges invitations and opaque events with other users of the same App. Undeclared → `peers_not_declared`. See [Cross-user messaging](/developers/apps/app-ui-peers) |
+| `terminal` | `true` | Interactive terminal: `terminal.*` opens shell sessions on the user's Agent. Undeclared → `terminal_not_declared`. See [Interactive terminal](/developers/apps/app-ui-terminal) |
+| `preview` | `true` | Port preview: `preview.*` serves a web server on `localhost` of the user's Agent to the user's own browser; the host adds the preview addresses to the bundle's `frame-src`. Undeclared → `preview_not_declared`. See [Port preview](/developers/apps/app-ui-preview) |
 | `agent` | `{ "tools": [tool id, …] }` or `{ "tools": ["*"] }` | Host-kit tools that run on the user's machine (`fs_*`, `exec_*`, `browser_*`) which sandbox agent sessions created by this App may use; `"*"` = all of them. Server-side tools (`doc_read`, `web_search`, …) never need declaring. Effective set per session = `requested ∩ (server_side ∪ (host_kit ∩ declared))` — see [LLM & Agent](/developers/apps/llm-and-agent#1-what-you-declare) |
 
 Anything else inside `host_api` is rejected on a `schema: 4` manifest. Older manifests that still carry the pre-schema-4 method tables (`"storage": ["get", "set"]`, `"tools": ["required:*"]`, `"agent": { "session": … }`, …) are accepted and [normalized](/developers/apps/app-manifest#legacy-manifests-schema-13): the method tables are dropped, `tools` refs become `optional_executas`, and `"audio": ["session"]` becomes `browser_permissions: ["microphone"]`.

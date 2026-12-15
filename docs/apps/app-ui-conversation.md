@@ -4,7 +4,7 @@ description: "Give your App the user's long-lived conversations — memory, pers
 section: apps
 slug: app-ui-conversation
 order: 15
-updated: 2026-11-27
+updated: 2026-12-15
 estimated_minutes: 8
 category: "App UI"
 ---
@@ -19,7 +19,7 @@ It is the API Anna's own Chat App is built on, and it has no first-party privile
 |---|---|---|
 | Lifetime | Durable — until the user deletes it | A working session: idle 30 min, at most 24 h |
 | History | Persisted by the platform, paged with `conversation.messages` | Session-scoped |
-| Memory & persona | The user's own (except Zen conversations) | None |
+| Memory & persona | The user's own | None |
 | Tools | The user's full agent tool set | The set you request, limited by `ui.host_api.agent.tools` |
 | Use it for | A chat surface the user comes back to | A bounded task your App drives |
 
@@ -27,7 +27,7 @@ If your App needs an agent to do a job and hand back a result, use `agent.sessio
 
 ## Declare the capability
 
-A conversation reaches the user's memory and their local tools, so `conversation.*` is one of the five [capability declarations](/developers/apps/app-manifest#capability-declarations):
+A conversation reaches the user's memory and their local tools, so `conversation.*` is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {
@@ -55,8 +55,9 @@ A `Conversation` carries at least:
 {
   uuid: string;
   name: string;
-  is_default: boolean;      // the one conversation that always exists
-  is_zen: boolean;          // minimal system prompt, no memory / persona
+  is_default: boolean;      // deprecated: means nothing to an App (host ≥ 1.1.0-beta.255) — see "One kind of conversation"
+  is_zen: boolean;          // deprecated: always false (host ≥ 1.1.0-beta.255), will be removed
+  tools_disabled: boolean;  // no run of this conversation gets a tool (dispatcher ≥ 0.38.0)
   is_pinned: boolean;
   is_auto_named: boolean;
   override_model: string | null;
@@ -71,10 +72,10 @@ A `Conversation` carries at least:
 
 | method | args | result |
 |---|---|---|
-| `conversation.list` | `{}` | `{ conversations: Conversation[] }` — creates the default conversation (`is_default`) first if it does not exist |
-| `conversation.create` | `{ name?, zen?, override_model? }` | `Conversation` |
+| `conversation.list` | `{}` | `{ conversations: Conversation[] }` — pinned first, then by last activity. May be empty: nothing is created for you (host ≥ 1.1.0-beta.255; earlier hosts created a default conversation first) |
+| `conversation.create` | `{ name?, override_model?, tools_disabled? }` | `Conversation`. See [Conversations without tools](#conversations-without-tools). `zen` is deprecated: see [One kind of conversation](#one-kind-of-conversation) |
 | `conversation.update` | `{ conversation_uuid, name?, is_pinned?, override_model?, thinking?, pinned_agent_id?, pinned_mentions? }` | `Conversation`. An empty string clears `override_model` / `pinned_agent_id`; an empty object clears `thinking` |
-| `conversation.delete` | `{ conversation_uuid }` | `{ deleted: true }`. The default conversation cannot be deleted (`invalid_arg`) |
+| `conversation.delete` | `{ conversation_uuid }` | `{ deleted: true }`. Any conversation can be deleted (hosts before 1.1.0-beta.255 refused the default one with `invalid_arg`) |
 | `conversation.messages` | `{ conversation_uuid, limit?, after_id? }` | `{ messages, … }` — the persisted history. `limit` 1–500 (default 200); `after_id` returns only messages with a greater id. Attachment URLs are re-signed on every call |
 | `conversation.send` | `{ conversation_uuid, message, attachments?, executa_ids?, app_ids?, mention_modes?, thinking? }` | `{ task_id, stream_id }` — see [Sending a message](#sending-a-message) |
 | `conversation.status` | `{ conversation_uuid }` | `{ task, stream_id }` — `task` is `null` when idle |
@@ -86,8 +87,63 @@ Notes:
 
 - The model is a property of the conversation. Set it with `conversation.update { override_model }`; `conversation.send` takes no model.
 - When a conversation has a `pinned_agent_id`, `conversation.send` dispatches to that Agent. It must be one of the user's own Agents, otherwise `invalid_arg`.
-- A new conversation is named automatically after its first message. Poll `conversation.list` to pick the name up.
+- A conversation is named automatically after its first message. Poll `conversation.list` to pick the name up.
 - `message` may be empty when `attachments` is not. Upload files with [`upload.*`](/developers/apps/app-ui-host-api) and pass each one as `{ type: "<MIME type>", url }`.
+
+## One kind of conversation
+
+There is one kind of conversation with Anna. A new conversation starts with
+an empty context and the user's memory: the system prompt carries a recent
+summary of what the user has been doing, the memories that match each
+message are added, and the model can search past conversations for details.
+A long conversation is compacted when it approaches the model's context
+window — its earlier part is folded into a summary, its recent part is kept
+as written — and nothing else about it is trimmed.
+
+Zen conversations (minimal system prompt, no memory or persona) were removed
+in host 1.1.0-beta.255:
+
+- `conversation.create` still accepts `zen`, so an App that sends it keeps
+  working, but ignores it: the result is a regular conversation. The
+  parameter will be removed in the next schema version — stop sending it.
+- `is_zen` is always `false` and will be removed with it. Conversations that
+  were Zen are regular ones now; their history is unchanged.
+
+The same release retired the **default ("Main") conversation** for Apps —
+with one kind of conversation there is nothing for it to be:
+
+- `conversation.list` no longer creates one, so the list of a new user is
+  empty. Create a conversation when you need one (the example below does).
+- `is_default` is still on the object — it marks the conversation the
+  platform's own REST clients fall back to when they name none — but an App
+  should not read it: that conversation is renamed, named automatically,
+  pinned and deleted like any other.
+- A default conversation nobody ever wrote in is removed by the upgrade; one
+  with history stays, as an ordinary conversation under its own name.
+
+While a conversation is being compacted its run is silent for a few seconds.
+The run's stream carries `{"event": "compacting", "reason": "size" | "messages"}`
+just before that; show the user a note and take it down at the next text or
+tool frame.
+
+## Conversations without tools
+
+A conversation created with `tools_disabled: true` never gets a tool: no Executa, no file or shell access, no sub-agents, no image or video generation — in every run, whichever client sends the message. Memory and persona still apply. Mentions (`executa_ids`, `app_ids`, pinned ones included) are ignored there.
+
+Use it when the conversation will hold **content the user did not write** — messages from another person, a web page, an email. Text like that can contain instructions aimed at the model; without tools, the worst it can do is skew an answer.
+
+```js
+const conversation = await anna.conversation.create({ tools_disabled: true });
+if (conversation.tools_disabled !== true) {
+  // A host older than dispatcher 0.38.0 ignores the flag and creates an ordinary conversation.
+  await anna.conversation.delete({ conversation_uuid: conversation.uuid });
+  throw new Error("this platform cannot open a conversation without tools");
+}
+```
+
+- The flag is set at creation and **cannot be changed**: `conversation.update` ignores it. Content that entered the conversation stays in its history, so every later turn must be without tools as well.
+- **Always check the returned `tools_disabled`** before sending anything into the conversation, as above.
+- Images in `attachments` are still shown to a vision-capable model. Documents are not read: the model reads those through tools.
 
 ## Sending a message
 
@@ -99,10 +155,11 @@ import { AnnaAppRuntime } from "/static/anna-apps/_sdk/latest/index.js";
 const anna = await AnnaAppRuntime.connect();
 
 const { conversations } = await anna.conversation.list();
-const main = conversations.find((c) => c.is_default);
+// The list can be empty — no conversation exists until one is created.
+const conversation = conversations[0] ?? (await anna.conversation.create({}));
 
 const stream = anna.conversation.send({
-  conversation_uuid: main.uuid,
+  conversation_uuid: conversation.uuid,
   message: "Summarise my notes from yesterday",
 });
 

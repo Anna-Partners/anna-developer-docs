@@ -241,8 +241,10 @@ The wire details, error codes, and worked examples live in dedicated pages:
 
 - [Lifecycle & Capability Negotiation](/developers/tools/executa-lifecycle) — `initialize` handshake, per-invoke context injection.
 - [Sampling](/developers/tools/executa-sampling) — `sampling/createMessage` reverse RPC.
+- [Agent Sessions](/developers/tools/executa-agent) — `agent/session.*` and `agent/complete` reverse RPCs, the host → plugin `agent/session.frame` notification, and `agent/session.tool_result` for tools a plugin defines on its own session.
 - [Display Blocks](/developers/tools/executa-display-blocks) — verbatim, host-rendered tool output (`_display`).
 - [Persistent Storage](/developers/tools/executa-storage) — `storage/*` and `files/*` reverse RPCs (scope-parameterised: `user` / `app` / `tool`).
+- [Cross-User Messaging](/developers/tools/executa-peers) — `peers/*` reverse RPCs for an App's Executas.
 
 ### Reverse-RPC ↔ parent-invoke correlation
 

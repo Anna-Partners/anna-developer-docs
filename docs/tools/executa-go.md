@@ -4,7 +4,7 @@ description: "Ship a single-binary Anna Executa plugin in Go."
 section: tools
 slug: executa-go
 order: 4
-updated: 2026-04-22
+updated: 2026-12-07
 estimated_minutes: 6
 ---
 
@@ -149,6 +149,29 @@ File names follow the [platform key convention](/developers/tools/executa-binary
 
 ## 4. Where to next
 
+- **Call the model, or run an agent with tools of your own** — [Sampling](/developers/tools/executa-sampling) and [Agent Sessions](/developers/tools/executa-agent). The `agent` package of the Go SDK lets an agent session call functions of your plugin as [session tools](/developers/tools/executa-agent#session-tools):
+
+  ```go
+  client := agent.New(nil) // "github.com/anna-executa/sdk/go/agent"
+  // stdin loop: if client.DispatchResponse(raw) || client.DispatchNotification(raw) { continue }
+
+  session, err := client.Create(agent.CreateOptions{
+      Tools: []map[string]any{{
+          "name": "count_words", "description": "Count the words in a text exactly.",
+          "inputSchema": map[string]any{
+              "type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}},
+              "required": []string{"text"}, "additionalProperties": false,
+          },
+      }},
+      ToolHandlers: map[string]agent.ToolHandler{
+          "count_words": func(ctx context.Context, args map[string]any, call agent.ToolCall) (any, error) {
+              text, _ := args["text"].(string)
+              return map[string]any{"words": len(strings.Fields(text))}, nil
+          },
+      },
+  })
+  result, err := session.Run(ctx, agent.RunOptions{Content: "How many words are in 'to be or not to be'?"})
+  ```
 - **Add credentials** — [Credentials](/developers/tools/executa-credentials).
 - **Cross-platform binaries** — [Binary Distribution](/developers/tools/executa-binary).
 - **See it in context** — [`examples/go/main.go`](https://github.com/whtcjdtc2007/anna-executa-examples/blob/main/examples/go/main.go).

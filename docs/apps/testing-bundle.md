@@ -78,9 +78,10 @@ can deny a call. `mountBundle` checks three of them — `tools.invoke` on a
 `tool_id` outside `required_executas` / `optional_executas`, an undeclared
 `credentials` provider, and an undeclared cross-app storage scope. Those
 resolve to `outcome: "denied"` and the promise rejects with `HostApiError`
-(`share.*` / `conversation.*` are not checked against `ui.host_api.share` /
-`ui.host_api.conversation` here — they go straight to your mocks; production
-and `anna-app dev` do enforce them):
+(`share.*` / `conversation.*` / `peers.*` / `terminal.*` / `preview.*` are not
+checked against `ui.host_api.share` / `ui.host_api.conversation` /
+`ui.host_api.peers` / `ui.host_api.terminal` / `ui.host_api.preview` here —
+they go straight to your mocks; production and `anna-app dev` do enforce them):
 
 ```ts
 await expect(

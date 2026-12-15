@@ -17,7 +17,7 @@
         ],
         "buffered_streaming": false
       },
-      "signature": "session_create(*, agent_submode: Literal['auto','fixed'] = 'auto', fixed_client_id: str | None = None, label: str | None = None, quota_caps: dict | None = None, ttl_seconds: int = 600) -> dict",
+      "signature": "session_create(*, agent_submode: Literal['auto','fixed'] = 'auto', fixed_client_id: str | None = None, label: str | None = None, quota_caps: dict | None = None, ttl_seconds: int = 600, tools: list[dict] | None = None, persistent: bool = False) -> dict",
       "params": [
         {
           "name": "agent_submode",
@@ -80,6 +80,34 @@
             "Bounded by `0 < ttl_seconds ≤ MAX_APP_SESSION_TTL_SECONDS` (7200).",
             "Anna server pydantic rejects out-of-range with HTTP 422; bridge has no local validation, so the failure surfaces as `AGENT_ERR_PROVIDER_ERROR` (-32046) (the generic `Exception` arm in `_session_create`), **not** `AGENT_ERR_INVALID_REQUEST`."
           ]
+        },
+        {
+          "name": "tools",
+          "type": "list[dict] | None",
+          "default": "None",
+          "required": false,
+          "desc": "",
+          "summary": "Session tools: functions of your own plugin that the model may call (Anna server ≥ 1.1.0-beta.252; Python `executa-sdk` ≥ 0.5.0, Node.js ≥ 0.3.0, Go `agent` package). Each item is `{name, description, inputSchema}`.",
+          "notes": [
+            "The definition is what the model sees; execution happens in your plugin. The run emits a `{event: 'tool_call', call_id, name, arguments, timeout_ms}` frame (pushed live as `agent/session.frame`) and you answer with `agent/session.tool_result`. The SDKs do both when you pass handlers: `tool_handlers=` (Python), `toolHandlers` (Node.js), `ToolHandlers` (Go). Handlers never leave the plugin.",
+            "Anna agent forwards `tools` unvalidated (it only checks that it is an array); Anna server validates. Same rules and limits as for an App page: `name` matches `^[A-Za-z][A-Za-z0-9_]{0,63}$`, is unique in the session and is not a platform tool name; `description` is 1–1 024 characters; `inputSchema` is JSON Schema 2020-12 with top-level `type: 'object'` (`patternProperties` rejected, `pattern` not enforced); all definitions together ≤ 32 KB; unknown keys rejected. A violation fails the create with `-32004`.",
+            "`granted_tools` lists the session tools after the platform tools — or after `'*'` when the session inherits the conversation's tool kit. An Anna agent that predates session tools drops `tools` silently; the SDKs detect the missing names, delete the session and raise `-32008`.",
+            "In a session that inherits the conversation's tool kit, a session tool whose name is already used there fails the run with an `error` frame, `code: 'custom_tool_name_conflict'`, before the model is called. Session tools are visible to the main agent only, not to sub-agents it spawns.",
+            "The set is fixed for the session's lifetime; `session.run`'s `allowed_tools` narrows it by name for one turn. Not available for `kind='complete'`."
+          ]
+        },
+        {
+          "name": "persistent",
+          "type": "bool",
+          "default": "False",
+          "required": false,
+          "desc": "",
+          "summary": "A session for work the user comes back to: it expires after 30 days without use and has no 24-hour cap (Anna server ≥ 1.1.0-beta.254 with Anna Agent ≥ 1.1.0-beta.62; Python `executa-sdk` ≥ 0.5.0, Node.js ≥ 0.3.0, Go `agent` package).",
+          "notes": [
+            "`kind=agent` only; any other kind → `AGENT_ERR_INVALID_REQUEST`.",
+            "The reply carries `persistent: true`. An Anna Agent that predates the option drops it and would hand back an ordinary session; the SDKs detect that, delete the session and raise `-32008`.",
+            "`delete` the session when its owner is done: nothing else ends it while it is being used."
+          ]
         }
       ],
       "returns": {
@@ -128,7 +156,7 @@
       "group": "Agent sessions",
       "since": "protocol v2.0",
       "direction": "Plugin → Anna agent → Anna server /copilot/app/*",
-      "summary": "Submit one turn on an existing agent session. The Anna agent consumes the upstream SSE stream from Anna server `/copilot/app/agent`, tags every frame with `seq` + `stream_id`, and returns the full ordered `frames` array in a single JSON-RPC response. With `stream: true` it additionally pushes every frame to the plugin **while the run is in flight** as an `agent/session.frame` notification; the response stays complete and authoritative either way. Hard-capped at `_MAX_FRAMES_PER_RUN = 4096` frames per run; exceeding the cap aborts with `AGENT_ERR_PROVIDER_ERROR` (-32046).",
+      "summary": "Submit one turn on an existing agent session. The Anna agent consumes the upstream SSE stream from Anna server `/copilot/app/agent`, tags every frame with `seq` + `stream_id`, and returns the ordered `frames` array in a single JSON-RPC response. With `stream: true` it additionally pushes every frame to the plugin **while the run is in flight** as an `agent/session.frame` notification. A response carries at most 4096 frames: up to that many it is complete and authoritative; a longer run is delivered through live frames only, and its response has `frames: []` and `frames_omitted: true`. A run that outgrows the response while its frames cannot be pushed live aborts with `AGENT_ERR_PROVIDER_ERROR` (-32046).",
       "wire": {
         "json_rpc_method": "agent/session.run",
         "transport": "stdio JSON-RPC 2.0 (line-delimited)",
@@ -136,10 +164,10 @@
           "sampling_token"
         ],
         "buffered_streaming": true,
-        "live_notification": "`agent/session.frame` — host → plugin, no `id`, params `{run_id, seq, frame}`. Sent only when the request carries `stream: true`; the response still carries the full `frames` array.",
-        "max_frames_per_run": 4096
+        "live_notification": "`agent/session.frame` — host → plugin, no `id`, params `{run_id, seq, frame}`. Sent only when the request carries `stream: true`. The response still carries the full `frames` array for a run of up to 4096 frames; a longer run is delivered through these notifications only.",
+        "response_frames_max": 4096
       },
-      "signature": "session_run(*, app_session_uuid: str, content: str, attachments: list[dict] | None = None, recursion_limit: int = 8, run_id: str | None = None, stream: bool = False, allowed_tools: list[str] | None = None, modelPreferences: dict | None = None, system: str | None = None) -> dict",
+      "signature": "session_run(*, app_session_uuid: str, content: str, attachments: list[dict] | None = None, recursion_limit: int | None = None, run_id: str | None = None, stream: bool = False, allowed_tools: list[str] | None = None, modelPreferences: dict | None = None, system: str | None = None) -> dict",
       "params": [
         {
           "name": "app_session_uuid",
@@ -177,14 +205,15 @@
         },
         {
           "name": "recursion_limit",
-          "type": "int",
-          "default": "8",
+          "type": "int | None",
+          "default": "None",
           "required": false,
           "desc": "",
-          "summary": "Max agent tool-call depth for this turn.",
+          "summary": "Step limit for this run (model calls and tool calls).",
           "notes": [
             "The Anna agent does not range-check the value; it is forwarded as-is.",
-            "Anna server pydantic enforces `1 ≤ recursion_limit ≤ 32` (`Field(ge=1, le=32)`). Out-of-range values → HTTP 422, surfaced as `AGENT_ERR_PROVIDER_ERROR` (-32046), **not** `AGENT_ERR_INVALID_REQUEST`."
+            "When omitted the field is not sent, and the run takes as many steps as the user's own agent setting allows (200 by default).",
+            "A larger value raises the limit for this run, up to 10 000; a smaller one does not lower it. A value below 1 → HTTP 422, surfaced as `AGENT_ERR_PROVIDER_ERROR` (-32046), **not** `AGENT_ERR_INVALID_REQUEST`."
           ]
         },
         {
@@ -255,7 +284,7 @@
       ],
       "returns": {
         "type": "dict",
-        "desc": "Response shape: `{run_id, stream_id, frames, final, frame_count}`.\n\n**Frame envelope** — every entry in `frames` is `{event, seq, stream_id, ...}`. `seq` (always the frame's index in `frames`) and `stream_id` are injected by the Anna agent; `seq` is what live `agent/session.frame` notifications key on.\n\n**Event types** carried from upstream: `delta` (incremental text), `tool_call`, `tool_result`, `model_token`, `usage`, and `final`. The upstream `run_meta` frame (tool surface) and the `complete` frame's `task_complete` payload additionally carry `model` / `provider` — the model Anna server ACTUALLY routed to after `modelPreferences` resolution and any fallback (forum #270); both pass through the bridge verbatim.\n\n**Synthesized final** — Anna server's OpenAI-style SSE does not emit a `final` event; when no upstream `final` arrived, the Anna agent appends a synthesized one: `{event: 'final', text: <joined deltas>, stream_id, seq, synthesized: True}`. This guarantees the plugin always has a single authoritative terminal frame.\n\nThere is **no top-level `text` field** — aggregated assistant text lives in `final.text`."
+        "desc": "Response shape: `{run_id, stream_id, frames, final, frame_count}`, plus `frames_omitted: true` when the run had more than 4096 frames — `frames` is then `[]`, the frames were delivered live only, and `frame_count` still counts all of them.\n\n**Frame envelope** — every entry in `frames` is `{event, seq, stream_id, ...}`. `seq` (the frame's position in the run; also its index in `frames` when the response carries them) and `stream_id` are injected by the Anna agent; `seq` is what live `agent/session.frame` notifications key on.\n\n**Event types** carried from upstream: `delta` (incremental text), `tool_call`, `tool_result`, `model_token`, `usage`, and `final`. The upstream `run_meta` frame (tool surface) and the `complete` frame's `task_complete` payload additionally carry `model` / `provider` — the model Anna server ACTUALLY routed to after `modelPreferences` resolution and any fallback (forum #270); both pass through the bridge verbatim.\n\n**Synthesized final** — Anna server's OpenAI-style SSE does not emit a `final` event; when no upstream `final` arrived, the Anna agent appends a synthesized one: `{event: 'final', text: <joined deltas>, stream_id, seq, synthesized: True}`. This guarantees the plugin always has a single authoritative terminal frame.\n\nThere is **no top-level `text` field** — aggregated assistant text lives in `final.text`."
       },
       "errors": [
         {
@@ -266,7 +295,7 @@
         {
           "name": "SESSION_NOT_FOUND",
           "code": -32042,
-          "desc": "`app_session_uuid` not in handler `TokenCache` for this owner — token expired (default TTL 600s, 30s safety margin), the session was deleted, or the uuid belongs to a different `(user_id, executa_id)`. SDK constant: `AGENT_ERR_SESSION_NOT_FOUND`."
+          "desc": "`app_session_uuid` not in handler `TokenCache` for this owner — the session was deleted or has expired, or the uuid belongs to a different `(user_id, executa_id)`. An expired **token** is no longer a reason: from Anna Agent 1.1.0-beta.62 the host renews it with the `sampling_token` of the calling context, however long the run has been going. SDK constant: `AGENT_ERR_SESSION_NOT_FOUND`."
         },
         {
           "name": "INVALID_REQUEST",
@@ -281,7 +310,7 @@
         {
           "name": "PROVIDER_ERROR",
           "code": -32046,
-          "desc": "Catch-all: upstream SSE failure, transport error, HTTP 422 (out-of-range `recursion_limit`), **OR the synthetic frame-cap abort** when the buffered stream exceeds `_MAX_FRAMES_PER_RUN = 4096`. SDK constant: `AGENT_ERR_PROVIDER_ERROR`. Original upstream `errorCode` is **flattened to a string message** and not preserved."
+          "desc": "Catch-all: upstream SSE failure, transport error, HTTP 422 (out-of-range `recursion_limit`), **OR the undeliverable-frames abort**: the run produced more than 4096 frames and the rest could not be delivered live (`stream: true` was not sent, or the plugin stopped reading `agent/session.frame` notifications). SDK constant: `AGENT_ERR_PROVIDER_ERROR`. Original upstream `errorCode` is **flattened to a string message** and not preserved."
         },
         {
           "name": "RATE_LIMITED",
@@ -296,11 +325,11 @@
       ],
       "limitations": [
         "⚠ **Wire `error_name` ≠ SDK constant** — see `session.create` Known limitations for the full mapping. `session.run` is the most exposed surface: 7 distinct codes, 4 of them propagated verbatim from Anna server.",
-        "⚠ **Original upstream `errorCode` is lost** when the bridge wraps an upstream failure in `AGENT_ERR_PROVIDER_ERROR` via the `except Exception` arm (e.g. HTTP 422 from Anna server pydantic for `recursion_limit > 32`). Plugins cannot distinguish 'quota' / 'rate limit' / 'recursion-limit' failures from each other by code alone — only the message string `upstream error: …` differs. To preserve upstream codes, Anna server must emit a proper `_ServerRpcError` (`-32044`/`-32045`/`-32047`/`-32048`), which the `except _ServerRpcError: raise` arm propagates verbatim.",
-        "**Live frames are best-effort; the response is authoritative.** Every upstream SSE frame is buffered in-memory and the full ordered array is always returned in a single JSON-RPC response. With `stream: true` the same frames are also pushed live as `agent/session.frame` notifications, but the host never blocks on them: the first frame that cannot be written ends live push for that run, with no retry and no catch-up — the rest arrives with the response. Hard-capped at `_MAX_FRAMES_PER_RUN = 4096` per run (host keepalive frames are filtered out and do NOT count); exceeding the cap raises `AGENT_ERR_PROVIDER_ERROR`, drops everything buffered so far (frames already pushed live are not retracted), and best-effort cancels the run upstream.",
-        "**Client-side abort cleans up upstream.** If the buffered consume fails (600 s reverse-RPC budget exhausted, frame cap, transport error), the bridge sends `agent/session.cancel` upstream before raising — the run no longer keeps executing server-side for up to 30 min after the plugin has given up. `error.data.cancelled_upstream: true` marks this path.",
+        "⚠ **Original upstream `errorCode` is lost** when the bridge wraps an upstream failure in `AGENT_ERR_PROVIDER_ERROR` via the `except Exception` arm (e.g. HTTP 422 from Anna server pydantic for `recursion_limit < 1`). Plugins cannot distinguish 'quota' / 'rate limit' / 'recursion-limit' failures from each other by code alone — only the message string `upstream error: …` differs. To preserve upstream codes, Anna server must emit a proper `_ServerRpcError` (`-32044`/`-32045`/`-32047`/`-32048`), which the `except _ServerRpcError: raise` arm propagates verbatim.",
+        "**Every frame has one guaranteed way to reach the plugin.** A run of up to 4096 frames: the full ordered array is returned in the response, and it is authoritative. With `stream: true` the same frames are also pushed live as `agent/session.frame` notifications, best-effort: the host never blocks on them, and the first frame that cannot be written ends live push for that run, with no retry and no catch-up — the rest arrives with the response. A longer run: the response carries no frames (`frames: []`, `frames_omitted: true`) — the copy kept for it is dropped the moment the run grows past 4096 frames — and live frames are the only delivery. A frame that then cannot be pushed live (no `stream: true`, or the plugin fell more than 1 MiB behind reading stdin) fails the run with `AGENT_ERR_PROVIDER_ERROR` and best-effort cancels it upstream; frames already pushed live are not retracted. Host keepalive frames are filtered out and do NOT count. The host cannot tell a plugin that reads its notifications from one whose stdin loop drops them: an unwired plugin gets an empty `frames` on a long run (current SDKs then yield the `final` frame and log a warning).",
+        "**Client-side abort cleans up upstream.** If consuming the run fails (no byte from Anna server for 60 s — it sends a keepalive every 15 — undeliverable frames, transport error), the bridge sends `agent/session.cancel` upstream before raising — the run does not keep executing server-side after the plugin has given up. A `run` has no time budget of its own: the limit is the run's wall clock (4 hours). `error.data.cancelled_upstream: true` marks this path.",
         "**Per-user concurrency.** The owning user is limited to 10 concurrent agent runs platform-wide (`APP_CONCURRENCY_LIMIT`, jsonrpc `-32020`, retryable) — counted together with iframe Host-API runs of the same user.",
-        "**Synthesized `final` frame** — Anna server's OpenAI-style SSE never emits a true `final` event, so when text was accumulated but no upstream `final` arrived, the bridge appends `{event: 'final', text: <joined deltas>, stream_id, seq, synthesized: True}`. Plugin SDKs should treat the last frame as authoritative regardless of `synthesized`. It is produced when the turn closes, so it is never pushed live — it arrives with the response."
+        "**Synthesized `final` frame** — Anna server's OpenAI-style SSE never emits a true `final` event, so when text was accumulated but no upstream `final` arrived, the bridge appends `{event: 'final', text: <joined deltas>, stream_id, seq, synthesized: True}`. Plugin SDKs should treat the last frame as authoritative regardless of `synthesized`. It is produced when the turn closes and arrives with the response; when the response carries no frames (a run of more than 4096 frames) it is pushed live instead, as the run's last frame."
       ],
       "example": ""
     },
@@ -559,6 +588,129 @@
         "**Older hosts reject it.** An Anna agent that predates this method answers `-32601` (method not found)."
       ],
       "example": ""
+    },
+    {
+      "slug": "agent-session-tool-result",
+      "name": "agent/session.tool_result",
+      "kind": "Reverse RPC method · Agent",
+      "group": "Agent sessions",
+      "since": "protocol v2.0 · Anna server ≥ 1.1.0-beta.252",
+      "direction": "Plugin → Anna agent → Anna server /copilot/app/agent/tool_result → the waiting tool call inside the agent run",
+      "summary": "Answer one session-tool call of a running `agent/session.run`. A session created with `tools` makes the run emit `{event: 'tool_call', call_id, name, arguments, timeout_ms}` when the model picks one of them; the plugin runs the tool and hands the result back here — while `session.run` is still in flight — and the host continues the same run with it. The SDKs call this for you when the session has tool handlers. The reverse-RPC twin of the iframe `agent.session.tool_result`.",
+      "wire": {
+        "json_rpc_method": "agent/session.tool_result",
+        "transport": "stdio JSON-RPC 2.0 (line-delimited)",
+        "ctx_required": [
+          "sampling_token"
+        ],
+        "buffered_streaming": false
+      },
+      "signature": "session_tool_result(*, app_session_uuid: str, call_id: str, content: str = '', attachments: list[dict] | None = None, is_error: bool = False) -> dict",
+      "params": [
+        {
+          "name": "app_session_uuid",
+          "type": "str",
+          "default": null,
+          "required": true,
+          "desc": "",
+          "summary": "The session whose run issued the call.",
+          "notes": [
+            "Must start with `aps_` and be in Anna agent's token cache for this plugin — a session you created, or one you attached to (`agent/session.refresh`)."
+          ]
+        },
+        {
+          "name": "call_id",
+          "type": "str",
+          "default": null,
+          "required": true,
+          "desc": "",
+          "summary": "`call_id` of the `tool_call` frame being answered.",
+          "notes": [
+            "Equals the `id` of the same call's `tool_start` / `tool_end` (delivered as `raw` frames)."
+          ]
+        },
+        {
+          "name": "content",
+          "type": "str",
+          "default": "''",
+          "required": false,
+          "desc": "",
+          "summary": "What the model reads — the result text, or the error message when `is_error` is true.",
+          "notes": [
+            "Longer than 50 000 characters is truncated and reported as `truncated: true`; it is not rejected, so the run always continues.",
+            "SDK handlers may return any value: a string is sent as is, `{content, attachments}` as an envelope, `None` as an empty result, anything else as its JSON."
+          ]
+        },
+        {
+          "name": "attachments",
+          "type": "list[dict] | None",
+          "default": "None",
+          "required": false,
+          "desc": "",
+          "summary": "Images returned to a vision model.",
+          "notes": [
+            "Same shape and limits as `session.run`'s `attachments`: `{type: 'image/png', data: '<base64>'}` or `{type, url}`; at most 6 per result. A model without vision gets the text plus a note that the images were omitted.",
+            "A frame on the plugin's stdout may be up to 16 MiB, so base64 images fit inline."
+          ]
+        },
+        {
+          "name": "is_error",
+          "type": "bool",
+          "default": "False",
+          "required": false,
+          "desc": "",
+          "summary": "Report the call as failed.",
+          "notes": [
+            "The model sees `content` as the tool's error and may correct itself and retry. The run's `tool_end` then carries `is_error: true`."
+          ]
+        }
+      ],
+      "returns": {
+        "type": "dict",
+        "desc": "`{accepted: true, truncated: bool}`. `accepted` means this answer was the first one for the call and the waiting tool call received it. `truncated` is true when `content` exceeded 50 000 characters and was cut."
+      },
+      "errors": [
+        {
+          "name": "AGENT_NOT_GRANTED",
+          "code": -32041,
+          "desc": "`sampling_token` missing from handler `ctx`. SDK constant: `AGENT_ERR_NOT_GRANTED`."
+        },
+        {
+          "name": "SESSION_NOT_FOUND",
+          "code": -32042,
+          "desc": "`app_session_uuid` not in handler `TokenCache` for this owner — create the session or attach to it (`agent/session.refresh`) first. SDK constant: `AGENT_ERR_SESSION_NOT_FOUND`."
+        },
+        {
+          "name": "INVALID_REQUEST",
+          "code": -32043,
+          "desc": "`app_session_uuid` (must start with `aps_`) or `call_id` is missing/non-string. SDK constant: `AGENT_ERR_INVALID_REQUEST`."
+        },
+        {
+          "name": "TOOL_CALL_NOT_PENDING",
+          "code": -32049,
+          "desc": "The call is not waiting for an answer: already answered, timed out, cancelled, or unknown. **Safe to ignore** — the SDKs drop it silently for handler results. SDK constant: `AGENT_ERR_TOOL_CALL_NOT_PENDING`. (Anna server reports it as HTTP 409 `APP_TOOL_CALL_NOT_PENDING` `-32021`; Anna agent rewrites the code because `-32021` already means `STORAGE_ERR_NOT_GRANTED` on the plugin side.)"
+        },
+        {
+          "name": "PROVIDER_ERROR",
+          "code": -32046,
+          "desc": "The request did not reach Anna server (transport error or timeout). SDK constant: `AGENT_ERR_PROVIDER_ERROR`."
+        },
+        {
+          "name": "(upstream)",
+          "code": -32004,
+          "desc": "Anna server rejected the payload — for example an invalid attachment. Propagated verbatim from upstream."
+        }
+      ],
+      "limitations": [
+        "⚠ **Wire `error_name` ≠ SDK constant** — see `session.create` Known limitations.",
+        "**Live frames are required.** A `tool_call` frame is only useful while the run is in flight, so the run must be started with `stream: true` (the SDKs always do) and the plugin's stdin loop must route notifications to the SDK. When Anna agent knows a `tool_call` frame was not pushed live — no `stream: true`, or live push already stopped for the run — it answers that call itself with `is_error: true` and the fixed text `tool call was not delivered to the plugin: live frames are off for this run (send stream: true) or the plugin stopped reading them`, so the call ends at once. Frames in the response's `frames[]` never start a handler.",
+        "**First answer wins.** Inside an App the page and its Executas share sessions, so either side may answer a call; later answers get `TOOL_CALL_NOT_PENDING`.",
+        "**Handlers belong to whoever starts the run.** `tool_call` frames go only to the run that triggered them: a plugin that continues a session created elsewhere must bring its own handlers (`attach(uuid, tool_handlers=...)`), and a page that runs a plugin-created session needs its own `toolHandlers`.",
+        "**A call always ends.** If nothing answers within `timeout_ms` (120 s) the host fails the call and tells the model the tool timed out; the run goes on.",
+        "**Handler time counts against the run's wall clock** (4 hours); each call has its own 120 s.",
+        "**`anna-app executa dev`** implements this method from CLI 0.1.74; `anna-app dev` routes it from the same version (local runtime `0.2.0a44`)."
+      ],
+      "example": "# Python — the SDK answers for you when the session has handlers\nsession = await agent.create(\n    tools=[{\n        \"name\": \"count_words\",\n        \"description\": \"Count the words in a text exactly.\",\n        \"inputSchema\": {\n            \"type\": \"object\",\n            \"properties\": {\"text\": {\"type\": \"string\"}},\n            \"required\": [\"text\"],\n            \"additionalProperties\": False,\n        },\n    }],\n    tool_handlers={\"count_words\": lambda args, call: {\"words\": len(args[\"text\"].split())}},\n)\nasync for frame in session.run(\"How many words are in 'to be or not to be'?\"):\n    ...\n\n# Without handlers: answer the frame yourself\nasync for frame in session.run(\"...\"):\n    if frame[\"event\"] == \"tool_call\":\n        await session.tool_result(frame[\"call_id\"], \"6\")\n# → {\"accepted\": True, \"truncated\": False}"
     },
     {
       "slug": "agent-complete",

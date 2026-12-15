@@ -4,7 +4,7 @@ description: "Upload your static SPA bundle for a schema ≥ 2 Anna App version:
 section: apps
 slug: app-ui-bundle
 order: 11
-updated: 2026-11-02
+updated: 2026-12-01
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -177,6 +177,25 @@ Two extra rules apply to the entry HTML:
 - The runtime requires `Sec-Fetch-Dest: iframe` on requests for the entry HTML when the header is sent (modern browsers always send it). Direct top-level navigations to the bundle URL are rejected with `403 must_be_iframed`.
 - The bundle URL embeds **no authentication** — the iframe uses query params `?wid=<window_uuid>&t=<jwt>` to bootstrap, then upgrades to `postMessage` RPC.
 - `Permissions-Policy` denies every browser feature (`microphone`, `camera`, `fullscreen`, `screen-wake-lock`, …) unless `manifest.ui.browser_permissions` lists it or `csp_overrides["frame-src"]` implies it (playback features for the declared origins). The outer iframe `allow` attribute is generated from the same computation. See [App UI Browser Permissions](/developers/apps/app-ui-browser-permissions).
+
+## Bundle origin
+
+Where the platform has per-app origins enabled, each app's bundle is served from its own origin — `https://app-<app_id>.<apps-domain>` — instead of the Anna host. The browser's same-origin policy then separates your app from the host page and from every other app. Where it is not enabled, the bundle is served by the Anna host. **Write your app so it works in both**; the rules below are the ones that hold everywhere.
+
+What you can rely on:
+
+- Relative URLs inside the bundle (`./assets/app.js`, `./icon.svg`) and the SDK URL handed to you in the `sdk` query parameter resolve against the bundle's own origin and keep working unchanged.
+- `'self'` in your CSP means the bundle's own origin. Browser storage (`localStorage`, IndexedDB) is your app's alone on a per-app origin.
+- Everything that talks to the platform goes through the SDK over `postMessage`: Host API calls, streams, uploads, downloads, voice sessions.
+
+What you must not rely on:
+
+- **Calling Anna's REST API from the iframe.** A per-app origin serves only your bundle files and the SDK — no pages, no API — and the user's session cookie is never sent from it. Use the Host API.
+- **Reaching the host page or another app.** `window.parent.document`, `window.top`, and other apps' frames are cross-origin.
+- **Loading Anna's own static files by absolute path** (`/static/...`). They are not served on a per-app origin; ship what you need in the bundle.
+- **Browser storage as durable storage.** `localStorage` / IndexedDB are per origin, so data written while the bundle was served by the Anna host is not visible once the app moves to its own origin, and nothing in them follows the user to another device. Persist with [`anna.storage`](/developers/apps/app-ui-host-api).
+- **Cookies.** Your iframe is a third-party context, so browsers may block or partition `document.cookie`; do not keep state there.
+- **Being embedded anywhere else.** `frame-ancestors` only allows the Anna host page.
 
 ## Local development tips
 

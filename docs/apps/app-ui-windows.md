@@ -4,7 +4,7 @@ description: "Window lifecycle, geometry persistence, multi-tab/device sync, doc
 section: apps
 slug: app-ui-windows
 order: 12
-updated: 2026-10-23
+updated: 2026-12-15
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -128,6 +128,7 @@ Event kinds:
 | `close_view` | `{ window_uuid, reason? }` |
 | `geometry_changed` | `{ geometry }` |
 | `open_view` | `{ window_uuid, app_id, version_id, view, entry_payload, geometry, runtime_state, source }` |
+| `peers` | `{ channel_uuid, type, seq }` *(one of the user's `peers.*` channels changed — a hint with no content; see [Cross-user messaging](/developers/apps/app-ui-peers#staying-in-sync))* |
 | `ping` | `{}` *(keepalive)* |
 | `rpc.stream` | `{ … }` *(streaming RPC chunk — e.g. agent run frames)* |
 | `runtime_state_synced` | `{ runtime_state }` *(only on full sync; patches are not broadcast to keep traffic small)* |

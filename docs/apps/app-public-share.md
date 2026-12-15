@@ -15,7 +15,7 @@ Typical use: a slide-deck App renders HTML slides, uploads them with `files.*`, 
 
 ## Declare the capability
 
-`share.*` publishes user content to the open internet, so it is one of the five [capability declarations](/developers/apps/app-manifest#capability-declarations):
+`share.*` publishes user content to the open internet, so it is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

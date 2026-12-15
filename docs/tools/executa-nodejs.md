@@ -4,7 +4,7 @@ description: "Ship an Anna Executa plugin in JavaScript in under five minutes."
 section: tools
 slug: executa-nodejs
 order: 3
-updated: 2026-04-22
+updated: 2026-12-07
 estimated_minutes: 5
 ---
 
@@ -144,6 +144,23 @@ See [Binary Distribution](/developers/tools/executa-binary) for the full matrix 
 
 ## 5. Where to next
 
+- **Call the model, or run an agent with tools of your own** — [Sampling](/developers/tools/executa-sampling) and [Agent Sessions](/developers/tools/executa-agent). `@anna/executa-sdk` ≥ 0.3.0 ships `AgentSessionClient`; an agent session can call functions of your plugin as [session tools](/developers/tools/executa-agent#session-tools):
+
+  ```js
+  const { AgentSessionClient } = require("@anna/executa-sdk");
+  const agent = new AgentSessionClient();
+  // stdin loop: agent.dispatchResponse(msg) for replies, agent.dispatchNotification(msg) for the rest
+
+  const session = await agent.create({
+    tools: [{ name: "count_words", description: "Count the words in a text exactly.",
+              inputSchema: { type: "object", properties: { text: { type: "string" } },
+                             required: ["text"], additionalProperties: false } }],
+    toolHandlers: { count_words: ({ text }) => ({ words: text.split(/\s+/).filter(Boolean).length }) },
+  });
+  for await (const frame of session.run({ content: "How many words are in 'to be or not to be'?" })) {
+    // frame.event === "delta" → frame.text
+  }
+  ```
 - **Add credentials** — [Credentials](/developers/tools/executa-credentials).
 - **Read the spec** — [Protocol Spec](/developers/tools/executa-protocol).
 - **See it in context** — [`examples/nodejs/example_plugin.js`](https://github.com/whtcjdtc2007/anna-executa-examples/blob/main/examples/nodejs/example_plugin.js).

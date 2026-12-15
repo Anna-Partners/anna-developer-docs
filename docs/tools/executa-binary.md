@@ -4,7 +4,7 @@ description: "Ship one binary per platform — single-file or full multi-file bu
 section: tools
 slug: executa-binary
 order: 12
-updated: 2026-07-07
+updated: 2026-12-09
 estimated_minutes: 10
 ---
 
@@ -258,6 +258,7 @@ Before launching the entrypoint the Agent injects:
 | `ANNA_WORKSPACE_DIR` | durable workspace root (see [Cloud Agent filesystem](/developers/reference#executa-cloud-storage)) |
 | `ANNA_RUNTIME_PROFILE` | where you run: `cloud-linux` \| `desktop-macos` \| `desktop-windows` \| `desktop-linux` |
 | `ANNA_AGENT_VERSION` | the Matrix Agent version (for capability gating) |
+| `ANNA_AGENT_CLIENT_ID` | the `client_id` of the Agent this process runs on (Agent ≥ 1.1.0-beta.62). Report it to your App's page when the page must address the same machine — `anna.terminal.open({ clientId })`, `anna.preview.open({ clientId })` |
 | `ANNA_CHROME_EXECUTABLE` | absolute path to the platform Chrome for Testing (only set when ready to run) |
 | `ANNA_CHROME_VERSION` | four-part Chrome version, e.g. `145.0.7632.6` |
 | `ANNA_CHROME_PROVIDER` | always `playwright-cft` |

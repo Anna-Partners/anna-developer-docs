@@ -217,7 +217,7 @@ A Cloud Agent stays awake while a session on it is running a foreground program 
 
 A Cloud Agent is a Linux machine of the user's own. A shell there runs as `agent`, and `sudo` needs no password. The session's home directory is on the persistent volume; the rest of the root filesystem — `apt` packages, `/etc` — is reset when the machine restarts.
 
-A running Cloud Agent uses the user's credits. It goes to sleep when it has been idle — after 2 hours by default; the user can set it from 5 minutes to never — and when the credits run out. Nothing is deleted in either case, but a machine that is out of credits stays asleep until the user has credits again.
+From host **1.1.0-beta.259** a running Cloud Agent uses the user's credits. It goes to sleep when it has been idle — after 2 hours by default; the user can set it from 5 minutes to never — and when the credits run out. Nothing is deleted in either case, but a machine that is out of credits stays asleep until the user has credits again.
 
 **Docker** is installed from Anna Agent **1.1.0-beta.63** — the Engine, Buildx and Compose — but its daemon does not start with the machine. `docker-up` starts it and is safe to run again; a user who wants it after every restart puts `docker-up` in `~/.config/anna/boot.sh`.
 

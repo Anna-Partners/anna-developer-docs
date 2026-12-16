@@ -4,7 +4,7 @@ description: "Upload your static SPA bundle for a schema ≥ 2 Anna App version:
 section: apps
 slug: app-ui-bundle
 order: 11
-updated: 2026-12-01
+updated: 2026-12-16
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -21,6 +21,8 @@ Enforced at `bundle/init`:
 | File count | **2,000** |
 | Per-file size | **10 MB** |
 | Path safety | No `..`, no `\`, no `//`, no leading `/`, must match `^[A-Za-z0-9_./\-]+$` |
+
+`anna-app apps push` checks the size, file-count and per-file limits, and that the entry file exists, before it writes anything to the platform (CLI ≥ 0.1.75) — a bundle over a limit leaves your working draft as it was.
 
 Allowed `content_type` values (`ALLOWED_BUNDLE_CONTENT_TYPES`):
 

@@ -52,7 +52,7 @@
       "summary": "Where you run, the Matrix Agent version for capability gating, and a compact JSON summary of the whole contract.",
       "wire": {
         "ANNA_RUNTIME_PROFILE": "`cloud-linux` | `desktop-macos` | `desktop-windows` | `desktop-linux`",
-        "ANNA_AGENT_VERSION": "Matrix Agent version, e.g. `1.1.0-beta.49`",
+        "ANNA_AGENT_VERSION": "Matrix Agent version, e.g. `1.1.0-beta.59`",
         "ANNA_RUNTIMES_JSON": "`{\"profile\": …, \"agent_version\": …, \"chrome\": {\"executable\", \"version\", \"provider\"}, \"node\": {\"executable\", \"version\", \"provider\"}}` — same facts as the individual variables"
       },
       "example": "const runtimes = process.env.ANNA_RUNTIMES_JSON\n  ? JSON.parse(process.env.ANNA_RUNTIMES_JSON)\n  : null;\n\nif (!runtimes) {\n  // Agent predates the contract: degrade gracefully (e.g. scan PLAYWRIGHT_BROWSERS_PATH)\n  // or declare runtime.requires so the install fails loudly instead.\n}\nconsole.error(\"profile\", runtimes?.profile, \"agent\", process.env.ANNA_AGENT_VERSION);\n",
@@ -128,10 +128,10 @@
       "name": "Cloud (linux-x86_64)",
       "kind": "Platform runtime channel",
       "group": "Release channels · current versions",
-      "summary": "Chrome for Testing 145.0.7632.6 · Node.js 22.14.0 · Agent 1.1.0-beta.49",
+      "summary": "Chrome for Testing 145.0.7632.6 · Node.js 22.14.0 · Agent 1.1.0-beta.59",
       "wire": {
         "channel": "cloud-linux",
-        "agent_version": "1.1.0-beta.49",
+        "agent_version": "1.1.0-beta.59",
         "chrome": "145.0.7632.6",
         "node": "22.14.0",
         "next": "none announced",
@@ -157,12 +157,12 @@
       "name": "Desktop macOS",
       "kind": "Platform runtime channel",
       "group": "Release channels · current versions",
-      "summary": "Chrome for Testing (unpublished) · Node.js (unpublished) · Agent (unpublished)",
+      "summary": "Chrome for Testing 145.0.7632.6 · Node.js 22.14.0 · Agent 1.1.0-beta.59",
       "wire": {
         "channel": "desktop-macos",
-        "agent_version": "unpublished",
-        "chrome": "unpublished",
-        "node": "unpublished",
+        "agent_version": "1.1.0-beta.59",
+        "chrome": "145.0.7632.6",
+        "node": "22.14.0",
         "next": "none announced",
         "discovery": "`ANNA_CHROME_EXECUTABLE` · `ANNA_CHROME_VERSION` · `ANNA_NODE_EXECUTABLE` · `ANNA_NODE_VERSION` · `ANNA_RUNTIMES_JSON`",
         "source": "`GET /api/v1/platform/runtimes`"
@@ -186,12 +186,12 @@
       "name": "Desktop Windows",
       "kind": "Platform runtime channel",
       "group": "Release channels · current versions",
-      "summary": "Chrome for Testing (unpublished) · Node.js (unpublished) · Agent (unpublished)",
+      "summary": "Chrome for Testing 145.0.7632.6 · Node.js 22.14.0 · Agent 1.1.0-beta.59",
       "wire": {
         "channel": "desktop-windows",
-        "agent_version": "unpublished",
-        "chrome": "unpublished",
-        "node": "unpublished",
+        "agent_version": "1.1.0-beta.59",
+        "chrome": "145.0.7632.6",
+        "node": "22.14.0",
         "next": "none announced",
         "discovery": "`ANNA_CHROME_EXECUTABLE` · `ANNA_CHROME_VERSION` · `ANNA_NODE_EXECUTABLE` · `ANNA_NODE_VERSION` · `ANNA_RUNTIMES_JSON`",
         "source": "`GET /api/v1/platform/runtimes`"

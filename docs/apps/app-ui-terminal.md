@@ -4,7 +4,7 @@ description: "Open real shell sessions on the user's own Agent — full-screen p
 section: apps
 slug: app-ui-terminal
 order: 15
-updated: 2026-12-15
+updated: 2026-12-16
 estimated_minutes: 12
 category: "App UI"
 ---
@@ -156,6 +156,8 @@ The shell is the user's login shell, started in `cwd` when that is a directory a
 
 `open` and `attach` wake a suspended Cloud Agent before they return, which can take most of a minute; the SDK waits up to 120 seconds for them. If the Agent is still starting, they fail with `agent_waking` — wait a few seconds and call again.
 
+A Cloud Agent that is asleep because the user is [out of credits](#what-a-cloud-agent-has) is not woken. `open` and `attach` keep failing with `agent_waking` for as long as that lasts, and `targets` keeps reporting the Agent as `asleep`. The host shows the user an "Out of credits" notice when the App opens, so give up after a bounded number of attempts instead of retrying forever.
+
 ## Flow control
 
 Call `session.ack(n)` when your emulator has **parsed** `n` bytes — with xterm.js, in the callback of `term.write`, as above. Not when the bytes arrive.
@@ -211,6 +213,20 @@ After `superseded` and `ended` the `TerminalSession` delivers nothing more. Inpu
 
 A Cloud Agent stays awake while a session on it is running a foreground program — a build, an `ssh` connection — or received input within the last minute. That holds for up to 24 hours after a window last had the terminal open; a shell sitting at its prompt does not keep the Agent awake.
 
+## What a Cloud Agent has
+
+A Cloud Agent is a Linux machine of the user's own. A shell there runs as `agent`, and `sudo` needs no password. The session's home directory is on the persistent volume; the rest of the root filesystem — `apt` packages, `/etc` — is reset when the machine restarts.
+
+From host **1.1.0-beta.259** a running Cloud Agent uses the user's credits. It goes to sleep when it has been idle — after 2 hours by default; the user can set it from 5 minutes to never — and when the credits run out. Nothing is deleted in either case, but a machine that is out of credits stays asleep until the user has credits again.
+
+**Docker** is installed from Anna Agent **1.1.0-beta.63** — the Engine, Buildx and Compose — but its daemon does not start with the machine. `docker-up` starts it and is safe to run again; a user who wants it after every restart puts `docker-up` in `~/.config/anna/boot.sh`.
+
+- Images, containers and volumes are kept on the persistent volume (`/data/docker`). They survive a restart and an image upgrade, and they count against the volume's capacity.
+- A port a container publishes (`docker run -p 3000:3000 …`) listens on `localhost` of the Agent, where [`preview.*`](/developers/apps/app-ui-preview) can serve it.
+- Containers do not keep a Cloud Agent awake. They are frozen with the machine when it sleeps and carry on when it wakes.
+
+A local Agent has whatever its user installed.
+
 ## Security
 
 - **Declare it only if you need it.** A terminal is unrestricted access to the user's machine with the user's own privileges. Users see the declaration before they install.
@@ -235,7 +251,7 @@ See [Local Development](/developers/apps/local-dev).
 | `terminal_sandbox_enabled` | The user has sandbox mode on |
 | `agent_outdated` | The Agent is too old to provide a terminal |
 | `terminal_unavailable` | The Agent cannot provide a terminal. `details.reason` says why |
-| `agent_waking` | A Cloud Agent is still starting. Retry after a few seconds |
+| `agent_waking` | A Cloud Agent is still starting. Retry after a few seconds. Also the answer while the user is out of credits and the Agent cannot start |
 | `agent_offline` | The Agent is not online. `close` never wakes a Cloud Agent and answers this for a sleeping one |
 | `session_not_found` | No such session — it ended, or the Agent restarted |
 | `session_limit` | Too many sessions on the Agent (`details.reason: "count"`) or too many opened within a minute (`"rate"`) |

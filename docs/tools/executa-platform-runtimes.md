@@ -4,7 +4,7 @@ description: "Use the Agent's preinstalled Chrome for Testing and the shared Nod
 section: tools
 slug: executa-platform-runtimes
 order: 13
-updated: 2026-11-06
+updated: 2026-12-16
 estimated_minutes: 8
 ---
 
@@ -35,7 +35,7 @@ empty string.
 | Variable | Meaning | Example (cloud) | Example (macOS) |
 |---|---|---|---|
 | `ANNA_RUNTIME_PROFILE` | runtime flavour | `cloud-linux` | `desktop-macos` |
-| `ANNA_AGENT_VERSION` | Matrix Agent version | `1.1.0-beta.49` | same |
+| `ANNA_AGENT_VERSION` | Matrix Agent version | `1.1.0-beta.59` | same |
 | `ANNA_CHROME_EXECUTABLE` | absolute Chrome path (resolved by the Agent — never guess directory names) | `/ms-playwright/chromium-1208/chrome-linux64/chrome` | `~/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing` |
 | `ANNA_CHROME_VERSION` | four-part version | `145.0.7632.6` | same |
 | `ANNA_CHROME_PROVIDER` | always `playwright-cft` | | |
@@ -153,14 +153,14 @@ several Matrix versions behind.
 
 <!-- generated:version-matrix:start -->
 > Generated from `GET /api/v1/platform/runtimes` by
-> `matrix-nexus/scripts/export_platform_runtimes.py` on 2026-11-06.
+> `matrix-nexus/scripts/export_platform_runtimes.py` on 2026-12-16.
 > Do not edit this block by hand — re-run the exporter.
 
 | Channel | Agent version | Chrome (CfT) | Node.js |
 |---|---|---|---|
-| Cloud (linux-x86_64) | `1.1.0-beta.49` | `145.0.7632.6` | `22.14.0` |
-| Desktop macOS | — | — | — |
-| Desktop Windows | — | — | — |
+| Cloud (linux-x86_64) | `1.1.0-beta.59` | `145.0.7632.6` | `22.14.0` |
+| Desktop macOS | `1.1.0-beta.59` | `145.0.7632.6` | `22.14.0` |
+| Desktop Windows | `1.1.0-beta.59` | `145.0.7632.6` | `22.14.0` |
 <!-- generated:version-matrix:end -->
 
 Programmatic access: `GET /api/v1/platform/runtimes` (public, no auth,

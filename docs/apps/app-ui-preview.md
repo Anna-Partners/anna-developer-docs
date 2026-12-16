@@ -4,7 +4,7 @@ description: "Show a web server running on localhost of the user's own Agent —
 section: apps
 slug: app-ui-preview
 order: 15
-updated: 2026-12-09
+updated: 2026-12-16
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -61,8 +61,9 @@ iframe.src = p.auth_url;
 
 - **Call `open` whenever you need a fresh `auth_url`** — to reload the frame, to open a new tab, after the browser session expired (12 hours). `open` is idempotent: it returns the same `preview_id` and `origin` and costs nothing extra.
 - **Nothing has to be listening yet.** If the server starts a moment later, the user sees a notice page that refreshes every two seconds until it does.
+- **A container counts.** A port published by Docker on the Agent (`docker run -p 5173:5173 …`) is a server on `localhost:<port>` like any other. On a Cloud Agent (Anna Agent **1.1.0-beta.63** or later) the Docker daemon is started with `docker-up` ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
 - **`clientId`** picks the Agent. Leave it out to use the Agent that runs your App's Executas — the right choice when an Executa of yours started the server. Pass `anna.terminal.targets()`' `default_client_id`, or the id an Executa reported, to be explicit.
-- **`open` wakes a sleeping Cloud Agent.** While it boots, the call fails with `agent_waking` and `details.retry_after_ms`; retry until it succeeds.
+- **`open` wakes a sleeping Cloud Agent.** While it boots, the call fails with `agent_waking` and `details.retry_after_ms`; retry until it succeeds. A Cloud Agent that is asleep because the user is out of credits is not woken and keeps answering `agent_waking`, so bound the retries ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
 - **`path`** starts with `/` (default `/`, at most 2048 characters) and may carry a query string.
 
 To open the preview in a new browser tab, get a new `auth_url` for it:
@@ -159,7 +160,7 @@ Test the real thing with a [draft install](/developers/apps/app-versioning) on t
 | `port_forbidden` | The port is outside 1024–65535, or is the Agent's own |
 | `preview_limit` | The Agent already has 16 previews. Close one |
 | `agent_outdated` | The Agent is too old to provide previews |
-| `agent_waking` | A Cloud Agent is still starting. Retry after `details.retry_after_ms` |
+| `agent_waking` | A Cloud Agent is still starting. Retry after `details.retry_after_ms`. Also the answer while the user is out of credits and the Agent cannot start |
 | `agent_offline` | The Agent is not online. `close` never wakes a Cloud Agent and answers this for a sleeping one |
 | `agent_error` | The Agent failed in a way that has no code of its own |
 | `not_found` | `clientId` is not one of the user's Agents, or there is no such `preview_id` |

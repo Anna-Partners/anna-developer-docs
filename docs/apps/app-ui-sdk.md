@@ -4,7 +4,7 @@ description: "Embed the Anna App SDK in your bundle and call host APIs from insi
 section: apps
 slug: app-ui-sdk
 order: 13
-updated: 2026-12-15
+updated: 2026-12-16
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -320,7 +320,7 @@ Common codes:
 | `not_found` | Window already closed; storage key missing; etc. |
 | `agent_unavailable` | `tools.invoke` could not reach the user's Anna Agent |
 | `executa_not_deployed` | `tools.invoke`: the Executa is not on the Agent yet; a deployment is under way. Retriable |
-| `agent_waking` | `tools.invoke`: the user's Cloud Agent is still starting. Retriable |
+| `agent_waking` | `tools.invoke`: the user's Cloud Agent is still starting. Retriable after `details.retry_after_ms`. It is also the answer while the user is out of credits and the Cloud Agent cannot start — the host shows the user an "Out of credits" notice — so bound your retries |
 | `bundle_not_ready` | (At `open_app_view` time) the version's bundle is still `draft` |
 | `rate_limited` | Too many RPCs in flight |
 

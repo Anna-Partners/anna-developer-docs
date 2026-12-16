@@ -4,7 +4,7 @@ description: "Run an Anna App locally with `anna-app dev` — in-process dispatc
 section: apps
 slug: local-dev
 order: 16
-updated: 2026-12-01
+updated: 2026-12-16
 estimated_minutes: 5
 category: "Local Development & Testing"
 verified_cli: "0.1.54"
@@ -196,6 +196,16 @@ started:
 | `image/generate_async`, `image/edit_async`, `image/get_job`, `image/cancel_job`, `image/resign`, `video/*`, `music/*`, `audio/speak`, `audio/transcribe` | `llm_disabled` | The matching fixture line, else `not_implemented` | The real platform service |
 | `storage/quota_status` | `not_implemented` | `not_implemented` | The user's real quota with `--storage aps`; otherwise `not_implemented` |
 | `credentials/listAccounts`, `credentials/getToken` | `llm_disabled` | The matching fixture line, else `not_implemented` | Real accounts and a short-lived token; `APP_NOT_GRANTED` when the provider is not declared or not authorized |
+
+**Handshake.** From CLI 0.1.76 (`anna-app-runtime-local` ≥ 0.2.0a46) the harness sends the v2
+[`initialize`](/developers/tools/executa-lifecycle#v2-capability-handshake) request once per plugin
+process, before any other frame and with the production Agent's 5-second timeout. A plugin that
+answers `-32601`, does not answer in time, or has already exited is served as v1, as in production.
+Earlier versions sent `invoke` as the first frame, so a plugin that enables reverse RPC only after
+a successful handshake stayed on v1 locally
+([forum #681](https://forum.anna.partners/t/681)). The harness advertises
+`capabilities.sampling.modalities: ["text"]` and, unlike production, does not refuse a reverse RPC
+the plugin did not negotiate.
 
 `--mock-llm` never fabricates a success for these methods: without a
 `{"ns": "<ns>", "method": "<method>", "result": {…}}` fixture line the

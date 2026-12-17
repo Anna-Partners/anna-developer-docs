@@ -4,7 +4,7 @@ description: "How Anna Apps render an interactive sandboxed window on the dashbo
 section: apps
 slug: app-ui-overview
 order: 9
-updated: 2026-12-15
+updated: 2026-12-17
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -49,7 +49,7 @@ This page is the framework-level orientation. Every concrete file/contract is li
                                    │
         ┌──────────────────────────┴───────────────────────────┐
         │ Nexus FastAPI                                        │
-        │ /anna-apps/{slug}/{version}/<path>          (assets) │
+        │ /anna-apps/{handle}/{slug}/{version}/<path> (assets) │
         │ /api/v1/anna-apps/runtime/windows[/{wid}]    (CRUD)  │
         │ /api/v1/anna-apps/runtime/rpc               (RPC)    │
         │ /api/v1/anna-apps/runtime/events/stream     (SSE)    │
@@ -83,7 +83,7 @@ There are four pieces:
 4.  Backend creates (or dedups) AnnaAppWindowSession, mints a 120s JWT, emits SSE
     `data_model/AnnaAppEvent { kind: "open_view", … }` on the user channel.
 5.  Window Manager receives the SSE event, mounts an <iframe sandbox>
-    pointing at /anna-apps/{slug}/{version}/{entry}?wid=…&t=…
+    pointing at /anna-apps/{handle}/{slug}/{version}/{entry}?wid=…&t=…
 6.  iframe imports /static/anna-apps/_sdk/latest/index.js as an ES module, calls
     AnnaAppRuntime.connect(); the SDK sends `window.hello` over postMessage.
 7.  Host Bridge forwards hello to /runtime/rpc; backend returns capabilities,

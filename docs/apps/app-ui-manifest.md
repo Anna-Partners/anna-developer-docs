@@ -4,7 +4,7 @@ description: "The `ui` section of a schema ≥ 2 manifest: bundle, views, the cr
 section: apps
 slug: app-ui-manifest
 order: 10
-updated: 2026-12-09
+updated: 2026-12-17
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -85,7 +85,7 @@ When `schema` ≥ 2 (current: 4), an Anna App manifest gains a `ui` section that
 | Field | Type | Constraints |
 |---|---|---|
 | `format` | string | Currently only `"static-spa"` is accepted (validated server-side) |
-| `entry` | string | Path to the entry HTML, relative to the bundle root. Must be present in the uploaded `file_map` at `bundle/finalize`. The path part (before `?`/`#`) must match `^[A-Za-z0-9_./\-]+$` and contain no `..`, `\`, or `//` |
+| `entry` | string | Path to the entry HTML, relative to the bundle root. Must be one of the bundle's files — checked when the bundle is attached (`anna-app apps push`, or `bundle/finalize` for a per-version upload). The path part (before `?`/`#`) must match `^[A-Za-z0-9_./\-]+$` and contain no `..`, `\`, or `//` |
 | `external_origins` | array of string | Each must start with `https://` and must not contain `*`. Origins listed here are auto-added to `connect-src` and `img-src` of the bundle's CSP |
 
 ### `views[]`
@@ -231,9 +231,9 @@ Tips:
 Two passes:
 
 1. **Static** — runs on every `validate-manifest` and version-create call. Checks `format`, view counts/sizes, `host_api` shape (`credentials` / `agent.tools` only), `browser_permissions` allow-list, `csp_overrides` shape, `external_origins` schemes.
-2. **With files** — runs at `bundle/finalize`. Confirms `bundle.entry` exists in the uploaded `file_map`.
+2. **With files** — runs when a bundle is attached: at the commit step of `anna-app apps push` (`PUT /working` with `bundle_digest`) and at `bundle/finalize` for a per-version upload. Confirms `bundle.entry` is one of the bundle's files; on failure the draft or version keeps what it had. See [App UI Bundle Pipeline](/developers/apps/app-ui-bundle).
 
-Both raise `ManifestValidationError` with a Chinese-language reason string. Common rejections:
+Both raise `ManifestValidationError` with a reason string (Chinese or English, depending on the check). Common rejections:
 
 - `ui.bundle.format 当前仅支持 'static-spa'`
 - `ui.views 数量必须在 1..16 之间`
@@ -246,6 +246,6 @@ Both raise `ManifestValidationError` with a Chinese-language reason string. Comm
 - `csp_overrides[style-src] 仅允许 'self' / 'sha256-...' / 'nonce-...'`
 - `csp_overrides[frame-src] only allows explicit https:// origins (no '*', no path, no CSP keywords)`
 - `csp_overrides[frame-src] allows at most 8 origins`
-- `ui.bundle.entry '<path>' 未在上传的 file_map 中` *(at finalize)*
+- `ui.bundle.entry '<path>' is not in the uploaded file_map` *(with files)*
 
 Next: [App UI Bundle Pipeline](/developers/apps/app-ui-bundle).

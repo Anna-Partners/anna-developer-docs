@@ -4,7 +4,7 @@ description: "Window lifecycle, geometry persistence, multi-tab/device sync, doc
 section: apps
 slug: app-ui-windows
 order: 12
-updated: 2026-12-15
+updated: 2026-12-17
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -145,7 +145,7 @@ The Window Manager applies these via `applyEvent(event)`.
 On page load `AnnaAppWM.init().hydrate(conversation_session_uuid)`:
 
 1. `GET /runtime/windows?conversation_session_uuid=…` returns every `active` and `minimized` window for the current conversation.
-2. For each, the Window Manager **reuses** the existing `window_uuid`, mints no new session, and mounts an iframe at `/anna-apps/{slug}/{version}/{entry}?wid=…&t=<freshly-issued-jwt>`.
+2. For each, the Window Manager **reuses** the existing `window_uuid`, mints no new session, and mounts an iframe at `/anna-apps/{handle}/{slug}/{version}/{entry}?wid=…&t=<freshly-issued-jwt>` (`{handle}` is the developer's handle).
 3. Minimized windows render a dock chip but no iframe until restored.
 
 Refreshing the page does **not** create new windows. Closing a tab without the user pressing × does **not** mark the window `closed` — only an explicit user action or `close_app_view` does.

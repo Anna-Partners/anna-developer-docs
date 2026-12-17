@@ -1,167 +1,166 @@
 ---
 title: "App UI Bundle Pipeline"
-description: "Upload your static SPA bundle for a schema ≥ 2 Anna App version: init, file PUTs, finalize."
+description: "How the static SPA bundle of a schema ≥ 2 Anna App is uploaded, stored and served: limits, anna-app apps push, and the HTTP endpoints behind it."
 section: apps
 slug: app-ui-bundle
 order: 11
-updated: 2026-12-16
-estimated_minutes: 5
+updated: 2026-12-17
+estimated_minutes: 6
 category: "App UI"
 ---
 
-A `schema ≥ 2` Anna App version is bound 1:1 to an immutable **bundle** — the static assets your iframe loads. This page covers the upload pipeline. The bundle is stored in R2 under `anna-app-bundles/<env>/<slug>/<version>/<relative_path>` and served at `GET /anna-apps/{slug}/{version}/{path}` with per-bundle CSP and `Cache-Control: public, max-age=31536000, immutable`.
+A `schema ≥ 2` Anna App ships a **bundle** — the static assets your iframe loads. This page covers how a bundle gets onto the platform and how it is served.
 
-## Quotas
+A bundle is a **file tree**: a list of `path → content hash`. The bytes are stored once per app under their sha256, so a file that did not change between two pushes or two versions is neither uploaded nor stored again. Your working draft and each version you cut simply point at a file tree; a version is immutable once cut.
 
-Enforced at `bundle/init`:
+Assets are served at `GET /anna-apps/{handle}/{slug}/{version}/{path}` with per-bundle CSP and `Cache-Control: public, max-age=31536000, immutable`.
+
+## Limits
 
 | Limit | Value |
 |---|---|
-| Total bundle size | **50 MB** |
-| File count | **2,000** |
-| Per-file size | **10 MB** |
-| Path safety | No `..`, no `\`, no `//`, no leading `/`, must match `^[A-Za-z0-9_./\-]+$` |
+| Total bundle size | **1 GiB** |
+| Per-file size | **50 MiB** |
+| File count | **20,000** |
+| Storage per developer | **10 GiB** of unique bytes across all your apps and versions |
+| Path safety | Relative, at most 500 characters, no `..` segment, no `\`, no leading `/` |
 
-`anna-app apps push` checks the size, file-count and per-file limits, and that the entry file exists, before it writes anything to the platform (CLI ≥ 0.1.75) — a bundle over a limit leaves your working draft as it was.
+The file count is a bound on the size of the bundle's file list, not on storage — an app with thousands of small files (one preview image and one reference page per slide, say) does not need to pack them together. Storage is what the byte quota measures, and it counts each distinct file once no matter how many versions contain it.
 
-Allowed `content_type` values (`ALLOWED_BUNDLE_CONTENT_TYPES`):
+`anna-app apps push` checks the size, file-count and per-file limits, and that the entry file exists, before it writes anything to the platform — a bundle over a limit leaves your working draft as it was.
 
-```
-text/html, text/css, text/plain
-application/javascript, text/javascript, application/json
-application/wasm
-image/png, image/jpeg, image/gif, image/webp, image/svg+xml, image/avif
-font/woff, font/woff2, application/font-woff, application/font-woff2,
-font/ttf, font/otf, application/octet-stream (fonts only)
-audio/mpeg, audio/wav, audio/ogg
-video/mp4, video/webm
-```
-
-## Status machine
+Allowed `content_type` values:
 
 ```
-        bundle/init
-draft ───────────────► draft
-                         │
-              all files PUT successfully + sha256/byte_size match
-                         │
-                         ▼
-                    bundle/finalize
-                         │
-                         ▼
-                   bundle_ready (immutable)
+text/html, text/css, text/javascript, application/javascript
+application/json, application/manifest+json, application/wasm
+image/png, image/jpeg, image/svg+xml, image/webp, image/avif, image/x-icon
+font/woff, font/woff2
+text/plain, text/markdown
+application/octet-stream
 ```
 
-Once `bundle_ready`, the bundle cannot be edited. Ship a new version to change assets.
+The CLI picks the type from the file extension and falls back to `application/octet-stream`.
 
-## Step 1 — `bundle/init`
+## Uploading with the CLI
+
+```bash
+anna-app apps push          # upload the bundle and update the working draft
+anna-app apps cut 1.2.0     # snapshot the working draft into an immutable version
+```
+
+`apps push` (CLI ≥ 0.1.77) does three things, in this order:
+
+1. **Stage** — sends the file tree (paths, sizes, hashes; no content) and learns which files the platform does not have yet.
+2. **Upload** — sends only those files, batched: at most 256 files or 64 MiB per request.
+3. **Commit** — one request that updates the working draft *and* attaches the bundle to it.
+
+Step 3 is the only step that changes your working draft. If a push stops anywhere before it — a limit check, your storage quota, a dropped connection — the draft is exactly what it was before, and running `apps push` again picks up where it left off: files that already arrived are not sent twice. A push whose files did not change uploads nothing.
+
+`apps cut` then makes the new version point at the draft's bundle. It copies nothing, so it takes the same time for 20 files as for 20,000.
+
+`apps push --no-bundle` updates the manifest and keeps the bundle already attached to the draft.
+
+> **Versions.** Everything on this page is the platform's behavior from host **1.1.0-beta.262**, and `apps push` speaks it from CLI **0.1.77**. CLI versions before 0.1.77 use an older per-file upload that such a host no longer accepts: the upload fails with `410` and a message asking you to upgrade (`npm i -g @anna-ai/cli@latest`). Against a host older than 1.1.0-beta.262, CLI 0.1.77 stops before it changes anything and tells you to use `@anna-ai/cli@0.1.76`; such a host also keeps the earlier file-count limit of 2,000.
+
+## The HTTP endpoints behind `apps push`
+
+All under `/api/v1/developer/apps/{app_id}`, authenticated with your developer token (`apps:publish` scope).
+
+### 1. Stage the file tree
 
 ```http
-POST /api/v1/developer/apps/{app_id}/versions/{version_id}/bundle/init
+POST /api/v1/developer/apps/{app_id}/bundles
 Content-Type: application/json
 
 {
   "file_map": {
-    "index.html": {
-      "byte_size": 8421,
-      "sha256":    "ab12...",
-      "content_type": "text/html"
-    },
-    "assets/app.js": {
-      "byte_size": 92314,
-      "sha256":    "cd34...",
-      "content_type": "application/javascript"
-    },
-    "assets/app.css": {
-      "byte_size": 1244,
-      "sha256":    "ef56...",
-      "content_type": "text/css"
-    }
+    "index.html":     { "sha256": "ab12…", "byte_size": 8421,  "content_type": "text/html" },
+    "assets/app.js":  { "sha256": "cd34…", "byte_size": 92314, "content_type": "text/javascript" },
+    "assets/app.css": { "sha256": "ef56…", "byte_size": 1244,  "content_type": "text/css" }
   }
 }
 ```
 
-Response:
-
 ```jsonc
 {
-  "bundle_id": "01J...",
-  "status": "draft",
-  "files": [
-    {
-      "relative_path": "index.html",
-      "byte_size": 8421,
-      "sha256": "ab12...",
-      "content_type": "text/html",
-      "presigned_put_url": "https://r2.example.com/...?X-Amz-Signature=...",  // 10-min TTL
-      "proxy_upload_url":  "/api/v1/developer/apps/{app_id}/versions/{version_id}/bundle/file?path=index.html"
-    },
-    …
-  ]
+  "digest": "9f0c…",          // identifies this file tree; pass it back in step 3
+  "sealed": false,            // true ⇒ every byte is already stored, nothing to upload
+  "file_count": 3,
+  "total_size_bytes": 101979,
+  "missing": ["cd34…"]        // sha256 of the files still to upload
 }
 ```
 
-You have **two ways** to upload each file:
+Staging is idempotent: the same `file_map` always yields the same `digest`. Treat `digest` as an opaque token — it is computed by the platform; do not derive it yourself. A `400` means a limit was exceeded, a path or content type is not allowed, or your storage quota would be exceeded.
 
-1. **Direct PUT** to `presigned_put_url` (recommended; bypasses Nexus). Set `Content-Type` to the value you declared in `file_map`.
-2. **Proxy upload** — `multipart/form-data` POST to `proxy_upload_url` with field `file=<binary>`. Use this when your network blocks the R2 endpoint.
+### 2. Upload the missing files
 
-If you need to retry, just call `bundle/init` again on the same version with the same `file_map`; the existing draft is replaced.
+```http
+POST /api/v1/developer/apps/{app_id}/blobs
+Content-Type: multipart/form-data
+```
 
-## Step 2 — `bundle/finalize`
+One file part named `blob` per file, **the part's filename being the sha256 of its bytes**. At most 256 parts and 64 MiB per request; send several requests for more.
 
-After every file is in R2, finalize:
+```jsonc
+{ "stored": 1, "already": 0 }
+```
+
+A request is all-or-nothing: if any part is not a file of a bundle you staged, or its size or hash does not match, the whole request fails with `400` and nothing from it is kept. Repeating a request is safe.
+
+### 3. Commit
+
+```http
+PUT /api/v1/developer/apps/{app_id}/working
+Content-Type: application/json
+
+{ "manifest": { … }, "content_hash": "…", "bundle_digest": "9f0c…" }
+```
+
+```jsonc
+{ "revision": 7, "content_hash": "…", "bundle_status": "ready", "bundle_digest": "9f0c…", "unchanged": false }
+```
+
+The draft's manifest and its bundle are written together. `400` if the bundle was not staged, some of its files have not been uploaded, or `manifest.ui.bundle.entry` is not one of its files — in each case the draft is left untouched.
+
+`bundle_status` is `none` (no bundle), `ready`, or `stale` — `stale` means the draft's manifest was replaced without committing a bundle for it; `apps cut` refuses a `stale` draft until you push again.
+
+## Uploading to a specific version (Developer Console)
+
+The Developer Console's **Versions → Bundle** uploader, and scripts that create a version first, use three per-version endpoints instead. They store bytes the same way.
+
+```http
+POST /api/v1/developer/apps/{app_id}/versions/{version_id}/bundle/init
+```
+
+Body: the same `file_map`, plus `file_count`, `total_size_bytes` and `entry_path`. The response lists every file with `skip_upload` (`true` when the platform already has those bytes), a same-origin `proxy_upload_url`, and a presigned `put_url` (10-minute TTL) for the files that still need uploading.
+
+Upload each file that is not `skip_upload`, either way:
+
+- **Proxy upload** — `multipart/form-data` POST to `proxy_upload_url` with fields `relative_path` and `file`. Works from a browser without any storage CORS setup.
+- **Direct PUT** to `put_url`, with `Content-Type` set to the value you declared.
 
 ```http
 POST /api/v1/developer/apps/{app_id}/versions/{version_id}/bundle/finalize
 ```
 
-The backend runs:
-
-1. `HEAD` each R2 object — confirms it exists.
-2. Re-checks `byte_size` and (if R2 returned `x-amz-checksum-sha256`) the `sha256`.
-3. Confirms `manifest.ui.bundle.entry` is present in the uploaded set.
-4. Marks `status = bundle_ready` and stamps `finalized_at`.
-
-Failure modes:
-
-| HTTP / payload | Meaning |
-|---|---|
-| `409 bundle_already_finalized` | Already `bundle_ready`; nothing to do |
-| `412 file_missing` (`{path}`) | File not yet uploaded to R2 |
-| `412 sha256_mismatch` (`{path}`) | The R2 object's checksum disagrees with the declared `sha256`; re-upload |
-| `412 entry_not_in_bundle` | `manifest.ui.bundle.entry` references a path you didn't upload |
-
-## Step 3 — Inspect
+Marks the bundle `bundle_ready`. It fails with `400` when files are still missing (the message says how many) or `manifest.ui.bundle.entry` is not in the bundle. Calling `bundle/init` again before finalizing replaces the pending upload; once `bundle_ready`, the version's bundle cannot be changed — ship a new version.
 
 ```http
 GET /api/v1/developer/apps/{app_id}/versions/{version_id}/bundle
 ```
 
-Returns the full `BundleDetail`:
+Returns the bundle's status, `file_count`, `total_size_bytes` and the list of `files` (`relative_path`, `sha256`, `byte_size`, `content_type`).
 
-```jsonc
-{
-  "bundle_id": "01J...",
-  "status": "bundle_ready",
-  "total_bytes": 102109,
-  "file_count": 3,
-  "finalized_at": "2026-04-28T08:14:29Z",
-  "files": [
-    { "relative_path": "index.html", "byte_size": 8421, "sha256": "ab12...", "content_type": "text/html" },
-    …
-  ]
-}
-```
+## Before a version can open
 
-## Step 4 — Publish the version
-
-Only after `status == bundle_ready` may you publish. The `open_app_view` runtime call refuses to mount a window when the version's bundle is not ready (returns `bundle_not_ready`). Publishing flow itself is unchanged: see [Publishing an app](/developers/apps/app-publish).
+The platform refuses to open a window for a version whose bundle is not `bundle_ready`. A version cut from a pushed draft already is; publishing itself is unchanged — see [Publishing an app](/developers/apps/app-publish).
 
 ## How assets are served at runtime
 
 ```
-GET /anna-apps/{slug}/{version}/{relative_path}
+GET /anna-apps/{handle}/{slug}/{version}/{relative_path}
 
 Response headers:
   Content-Type: <declared>
@@ -201,8 +200,8 @@ What you must not rely on:
 
 ## Local development tips
 
-- Keep the file count low (`<200`) — every file is a separate R2 object.
-- Pre-compute `sha256` with whatever your build system supports (`shasum -a 256 <file>`). The backend uses these to ETag responses.
+- Unchanged files cost nothing to re-publish, so prefer stable, content-hashed asset names from your bundler over repacking everything into a few large files.
+- Each asset's `ETag` is its sha256, so browsers revalidate without downloading it again.
 - Reuse the same `entry` filename across versions to keep deep-links (`#/route`) stable; the version is part of the URL anyway.
 - If you must skip Anna and serve directly during local dev, point the `<iframe>` at your localhost — but you lose the per-bundle CSP guarantees and the SDK will refuse `connect()` because the JWT is bound to the deployed `version_id`.
 

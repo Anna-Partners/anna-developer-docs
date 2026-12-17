@@ -4,7 +4,7 @@ description: "Drive stateful, tool-using Anna Agent sessions from a stdio plugin
 section: tools
 slug: executa-agent
 order: 10
-updated: 2026-12-09
+updated: 2026-12-17
 estimated_minutes: 11
 ---
 
@@ -111,6 +111,7 @@ The SDKs take the same options in their own spelling (`system_prompt=`, `model_p
 - **`context`** — sent after every model call: the model's window, the tokens the provider counted and the credits the call was charged, the platform's budgets (shares of the window) and whether older steps were just summarized. Fields: [Context usage](/developers/apps/llm-and-agent#37-context-usage-the-context-and-compacting-frames).
 - **`compacting`** — sent just before the platform summarizes the older part of the context (`reason`: `size` or `messages`). The summary is a model call of its own, so the run is silent for a while after it; nothing about it is stored.
 - Status frames (`queued`, `started`, `run_meta`, `error`) pass through unchanged; `keepalive` is dropped. Skip frames whose `event` you do not know: new ones are added.
+- **A run that fails names its reason once.** The reason arrives either as an `error` frame (`{"event": "error", "code": "...", "message": "..."}`) or, when the worker itself reports it, as a chunk passed through as it is: `{"event": "sse", "error": "<text>", "error_type": "<code>"}` — `quota_exhausted`, `context_overflow`, `recursion_limit`, `provider_rate_limited` and the like. The stream of a failed run then closes with `{"event_type": "stream_end", "reason": "task_failed", "error": "<the same text>"}`, which has no `event` and **no code**. Decide what to do next from the frame that carries the code, and do not let the closing frame replace it: a plugin that keeps "the last frame with an `error`" sees `quota_exhausted` as an unknown error and retries a run that cannot succeed until the user has credits again.
 
 ## Streaming choice — live frames, authoritative response
 

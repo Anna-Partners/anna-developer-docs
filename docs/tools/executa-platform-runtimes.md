@@ -4,7 +4,7 @@ description: "Use the Agent's preinstalled Chrome for Testing and the shared Nod
 section: tools
 slug: executa-platform-runtimes
 order: 13
-updated: 2026-12-16
+updated: 2026-12-17
 estimated_minutes: 8
 ---
 
@@ -34,7 +34,7 @@ empty string.
 
 | Variable | Meaning | Example (cloud) | Example (macOS) |
 |---|---|---|---|
-| `ANNA_RUNTIME_PROFILE` | runtime flavour | `cloud-linux` | `desktop-macos` |
+| `ANNA_RUNTIME_PROFILE` | runtime flavour: `cloud-linux` is declared by the Cloud Agent image, the desktop values follow the operating system | `cloud-linux` | `desktop-macos` |
 | `ANNA_AGENT_VERSION` | Matrix Agent version | `1.1.0-beta.59` | same |
 | `ANNA_CHROME_EXECUTABLE` | absolute Chrome path (resolved by the Agent — never guess directory names) | `/ms-playwright/chromium-1208/chrome-linux64/chrome` | `~/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing` |
 | `ANNA_CHROME_VERSION` | four-part version | `145.0.7632.6` | same |
@@ -42,6 +42,12 @@ empty string.
 | `ANNA_NODE_EXECUTABLE` | absolute Node path | `/opt/anna/node/bin/node` | `~/.anna/runtimes/node-22/bin/node` |
 | `ANNA_NODE_VERSION` | full Node version | `22.14.0` | same |
 | `ANNA_RUNTIMES_JSON` | compact JSON of all of the above | `{"profile":…,"agent_version":…,"chrome":{…},"node":{…}}` | |
+| `ANNA_SHELL_HOME` | home directory of the user's shells — the one Terminal sessions use. Set where the Agent keeps one for them; on a Cloud Agent it is on the persistent volume | `/data/home` | not set |
+
+`ANNA_SHELL_HOME`, the image-declared `cloud-linux` profile and Node.js on a
+login shell's `PATH` ship with Anna Agent **1.1.0-beta.64**. On an earlier
+Agent `ANNA_SHELL_HOME` is not set — the rule below ("when it is not set,
+leave HOME alone") already covers it.
 
 Semantics:
 
@@ -51,6 +57,17 @@ Semantics:
   implementation detail, **not** part of the contract, and may change.
 - The contract is identical across all three channels. An Executa written
   against it runs on cloud **and** desktop Agents.
+- The profile says what the machine is, not where it is deployed: a Cloud
+  Agent is `cloud-linux` in every environment.
+- **If your Executa starts a shell for the user** (runs their commands,
+  drives `git` for them), give the child process `HOME=$ANNA_SHELL_HOME`
+  when it is set. The user then finds the same `~/.gitconfig`, `~/.ssh` and
+  installed tools as in the Terminal, and on a Cloud Agent what a command
+  puts under HOME survives a restart — your process's own HOME there is part
+  of the image and is reset. When it is not set, leave HOME alone.
+- On a Cloud Agent a login shell (`bash -l`) has the shared Node.js on its
+  `PATH`, after the user's own entries. Your process's `PATH` does not: use
+  `ANNA_NODE_EXECUTABLE`.
 
 ## Declaring requirements — `runtime.requires`
 

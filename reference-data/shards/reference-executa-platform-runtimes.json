@@ -40,7 +40,8 @@
       "limitations": [
         "Pinned to the **Node 22 LTS line** on every channel; a major switch goes through a separate design review and is announced in advance.",
         "No rollbacks — if your tool hard-depends on an exact Node build, bundle your own runtime and set `runtime.fallback: \"bundled\"`.",
-        "Shell / `.cmd` shims are regular entrypoints of the multi-file binary pipeline — see Binary distribution."
+        "Shell / `.cmd` shims are regular entrypoints of the multi-file binary pipeline — see Binary distribution.",
+        "On a Cloud Agent a login shell (`bash -l`) has the shared Node.js on its `PATH`, after the user's own entries (Anna Agent 1.1.0-beta.64). Your process's `PATH` does not — use `ANNA_NODE_EXECUTABLE`."
       ]
     },
     {
@@ -51,14 +52,33 @@
       "since": "Matrix Agent runtime contract (forum #490)",
       "summary": "Where you run, the Matrix Agent version for capability gating, and a compact JSON summary of the whole contract.",
       "wire": {
-        "ANNA_RUNTIME_PROFILE": "`cloud-linux` | `desktop-macos` | `desktop-windows` | `desktop-linux`",
+        "ANNA_RUNTIME_PROFILE": "`cloud-linux` | `desktop-macos` | `desktop-windows` | `desktop-linux` — `cloud-linux` is declared by the Cloud Agent image; the desktop values follow the operating system",
         "ANNA_AGENT_VERSION": "Matrix Agent version, e.g. `1.1.0-beta.59`",
         "ANNA_RUNTIMES_JSON": "`{\"profile\": …, \"agent_version\": …, \"chrome\": {\"executable\", \"version\", \"provider\"}, \"node\": {\"executable\", \"version\", \"provider\"}}` — same facts as the individual variables"
       },
       "example": "const runtimes = process.env.ANNA_RUNTIMES_JSON\n  ? JSON.parse(process.env.ANNA_RUNTIMES_JSON)\n  : null;\n\nif (!runtimes) {\n  // Agent predates the contract: degrade gracefully (e.g. scan PLAYWRIGHT_BROWSERS_PATH)\n  // or declare runtime.requires so the install fails loudly instead.\n}\nconsole.error(\"profile\", runtimes?.profile, \"agent\", process.env.ANNA_AGENT_VERSION);\n",
       "limitations": [
         "Older Agents that predate the contract set **none** of these variables — the demo app's `legacy-scan` fallback shows how to degrade.",
-        "The contract is identical across all channels; branch on `ANNA_RUNTIME_PROFILE` only for genuinely platform-specific behaviour (e.g. `--no-sandbox` on cloud)."
+        "The contract is identical across all channels; branch on `ANNA_RUNTIME_PROFILE` only for genuinely platform-specific behaviour (e.g. `--no-sandbox` on cloud).",
+        "The profile says what the machine is, not where it is deployed: a Cloud Agent is `cloud-linux` in every environment (declared by the image from Anna Agent 1.1.0-beta.64)."
+      ]
+    },
+    {
+      "slug": "anna-shell-home",
+      "name": "ANNA_SHELL_HOME",
+      "kind": "Discovery env var · presence-based",
+      "group": "Discovery contract",
+      "since": "Anna Agent 1.1.0-beta.64",
+      "summary": "Home directory of the user's shells — the one Terminal sessions use. An Executa that starts a shell for the user (runs their commands, drives `git` for them) gives the child process `HOME=$ANNA_SHELL_HOME`, so the user finds the same `~/.gitconfig`, `~/.ssh` and installed tools as in the Terminal.",
+      "wire": {
+        "ANNA_SHELL_HOME": "absolute path, e.g. `/data/home` (Cloud Agent — on the persistent volume); not set on a desktop Agent",
+        "semantics": "set only where the Agent keeps a home for the user's shells; when it is absent, leave `HOME` alone"
+      },
+      "example": "import os\nimport subprocess\n\nenv = dict(os.environ)\nshell_home = os.environ.get(\"ANNA_SHELL_HOME\")\nif shell_home:  # not set on a desktop Agent, or on an Agent older than 1.1.0-beta.64: leave HOME alone\n    env[\"HOME\"] = shell_home\n\n# The user's command sees the same ~/.gitconfig and ~/.ssh as their Terminal sessions.\nsubprocess.run([\"git\", \"config\", \"--global\", \"--list\"], env=env, check=False)\n",
+      "limitations": [
+        "It is a path, not a credential, and it is not part of `ANNA_RUNTIMES_JSON`.",
+        "On a Cloud Agent your process's own `HOME` is part of the image and is reset on restart; what a command puts under `ANNA_SHELL_HOME` is on the persistent volume and survives.",
+        "Use it for the shells you start **for the user**. For your Executa's own durable data use Persistent Storage (`storage/*`, `files/*`), not the user's home."
       ]
     },
     {

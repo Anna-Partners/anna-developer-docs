@@ -1815,6 +1815,15 @@
               "name": "ANNA_RUNTIME_PROFILE / ANNA_AGENT_VERSION / ANNA_RUNTIMES_JSON",
               "desc": "Where you run (`cloud-linux` | `desktop-macos` | `desktop-windows` | `desktop-linux`), the Matrix Agent version for capability gating, and a compact JSON summary of the whole contract.",
               "tags": []
+            },
+            {
+              "name": "ANNA_SHELL_HOME",
+              "desc": "Home directory of the user's shells — the one Terminal sessions use (`/data/home` on a Cloud Agent, on the persistent volume; not set on a desktop Agent). An Executa that starts a shell for the user gives the child process `HOME=$ANNA_SHELL_HOME` when it is set, and leaves `HOME` alone when it is not. From Anna Agent 1.1.0-beta.64.",
+              "tags": [
+                {
+                  "label": "presence-based"
+                }
+              ]
             }
           ]
         },

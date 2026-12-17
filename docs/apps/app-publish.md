@@ -4,7 +4,7 @@ description: "Walk an app through review and into the Anna App Store."
 section: apps
 slug: app-publish
 order: 7
-updated: 2026-11-02
+updated: 2026-12-17
 estimated_minutes: 5
 category: "Distribution & Lifecycle"
 ---
@@ -39,7 +39,7 @@ Defined in `AnnaAppStatus`:
 - [ ] Listing fields filled in ([Listing Fields](/developers/apps/app-listing)).
 - [ ] At least one version exists ([App Manifest](/developers/apps/app-manifest)).
 - [ ] **Validate** in the Versions tab returns `valid: true`.
-- [ ] *(UI apps, `schema ≥ 2`)* The version's UI bundle has been uploaded and `bundle/finalize` returned `status: bundle_ready`. The platform refuses to open windows for any version whose bundle is still `draft`. See [App UI Bundle Pipeline](/developers/apps/app-ui-bundle).
+- [ ] *(UI apps, `schema ≥ 2`)* The version's UI bundle is `bundle_ready`. A version cut with `anna-app apps cut` from a pushed working draft already is; a bundle uploaded to a version from the Console is once `bundle/finalize` succeeds. The platform refuses to open windows for any version whose bundle is still `draft`. See [App UI Bundle Pipeline](/developers/apps/app-ui-bundle).
 - [ ] You have installed and used the app yourself end-to-end.
 
 ## 2. Submit for review

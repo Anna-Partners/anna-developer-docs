@@ -61,7 +61,7 @@ try {
 ## Pick an Agent
 
 ```js
-const { agents, default_client_id, sandbox_enabled } = await anna.terminal.targets();
+const { agents, default_client_id } = await anna.terminal.targets();
 ```
 
 ```ts
@@ -72,7 +72,7 @@ type Target = {
   state: "online" | "asleep" | "waking" | "offline";
   os: string | null;             // as the Agent reports it: "Darwin" | "Linux" | "Windows"
   available: boolean;
-  reason: "agent_outdated" | "sandbox" | "disabled" | "acl" | null;
+  reason: "agent_outdated" | "disabled" | "acl" | null;
 };
 ```
 
@@ -81,11 +81,12 @@ type Target = {
 | reason | meaning |
 |---|---|
 | `agent_outdated` | The Agent is too old to provide a terminal. The user has to update it |
-| `sandbox` | The user has sandbox mode on. Shell sessions are refused while it is — `sandbox_enabled` is `true` and every target carries this reason |
 | `disabled` | The terminal is switched off on that Agent, or its platform has no pseudo-terminal |
 | `acl` | The Agent has not picked up its terminal permission yet. This clears by itself shortly after the Agent comes online — ask again in a few seconds |
 
 `targets` never wakes a Cloud Agent. An `asleep` Cloud Agent is a valid target: `open` wakes it.
+
+(Hosts before 1.1.0-beta.272 had a sandbox mode that refused shell sessions: `targets` also returned `sandbox_enabled`, `reason` could be `sandbox`, and `open` / `attach` failed with `terminal_sandbox_enabled`. Sandbox mode no longer exists. A Local Agent of version 1.1.0-beta.65 or earlier that was running with it on is reported as `agent_outdated` until the user restarts or updates that Agent.)
 
 ## Open a session
 
@@ -117,7 +118,7 @@ term.onResize(({ cols, rows }) => session.resize(cols, rows));
 
 | call | result |
 |---|---|
-| `anna.terminal.targets()` | `{ agents: Target[], default_client_id, sandbox_enabled }` |
+| `anna.terminal.targets()` | `{ agents: Target[], default_client_id }` |
 | `anna.terminal.list({ clientId })` | `{ state, sessions: SessionInfo[] }`. `sessions` is empty unless `state` is `"online"`. Never wakes a Cloud Agent |
 | `anna.terminal.open({ clientId, cols, rows, cwd? })` | `TerminalSession`. `session.info` is `{ sid, shell, cwd, pid, cols, rows, os, conpty_build?, created_at }` |
 | `anna.terminal.attach({ clientId, sid, cols, rows })` | `TerminalSession`. `session.info` is `{ base_offset, end_offset, reset, exited, exit_code?, cols, rows, os }` |
@@ -248,7 +249,6 @@ See [Local Development](/developers/apps/local-dev).
 |---|---|
 | `terminal_not_declared` | The manifest does not set `ui.host_api.terminal: true` |
 | `terminal_disabled` | The terminal is switched off on this platform |
-| `terminal_sandbox_enabled` | The user has sandbox mode on |
 | `agent_outdated` | The Agent is too old to provide a terminal |
 | `terminal_unavailable` | The Agent cannot provide a terminal. `details.reason` says why |
 | `agent_waking` | A Cloud Agent is still starting. Retry after a few seconds. Also the answer while the user is out of credits and the Agent cannot start |

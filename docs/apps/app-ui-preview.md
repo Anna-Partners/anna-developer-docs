@@ -120,10 +120,11 @@ Bodies are never modified, in either direction, and are not decompressed.
 - **A server that forbids framing cannot be embedded.** `X-Frame-Options` and `frame-ancestors` are the server's own and are passed through. Offer "open in a new tab".
 - **Third-party cookies.** In an iframe the preview is a third party to the dashboard. The session cookie is partitioned (CHIPS); a browser that blocks it shows "open this preview from Anna again" inside the frame. A new tab always works.
 - **Ports 1024–65535**, excluding the Agent's own port. At most **16 previews per Agent**, and 256 requests in flight per preview.
-- **Not while sandbox mode is on** (`preview_sandbox_enabled`): a web server on the machine is outside the sandbox folder by definition.
 - **HTTP only.** The Agent speaks plain HTTP and WebSocket to the port. A server that only accepts TLS on `localhost` cannot be previewed.
 - **Timeouts**: 120 seconds for response headers, and 300 seconds without a byte in either direction. There is no size limit on bodies.
 - The address is reachable only through `auth_url`. Opening `origin` directly in a browser that has not been signed in shows a notice, and never wakes a Cloud Agent.
+
+(Hosts before 1.1.0-beta.272 had a sandbox mode, and `preview.open` failed with `preview_sandbox_enabled` while the user had it on. Sandbox mode no longer exists. A Local Agent of version 1.1.0-beta.65 or earlier that was running with it on answers `agent_outdated` until the user restarts or updates that Agent.)
 
 ## Security
 
@@ -156,7 +157,6 @@ Test the real thing with a [draft install](/developers/apps/app-versioning) on t
 |---|---|
 | `preview_not_declared` | The manifest does not set `ui.host_api.preview: true` |
 | `preview_disabled` | The preview is switched off, or not set up, on this platform |
-| `preview_sandbox_enabled` | The user has sandbox mode on |
 | `port_forbidden` | The port is outside 1024–65535, or is the Agent's own |
 | `preview_limit` | The Agent already has 16 previews. Close one |
 | `agent_outdated` | The Agent is too old to provide previews |

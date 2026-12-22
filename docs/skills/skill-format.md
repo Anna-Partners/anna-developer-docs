@@ -101,7 +101,7 @@ When the LLM picks the skill, the runtime returns the body of `SKILL.md` to it (
 1. **Lead with intent.** First paragraph: what the skill does, plainly.
 2. **Be explicit about output format** when in `prompt` mode.
 3. **Provide one or two inline examples**; point to `examples/` for longer ones.
-4. **For `bash` / `python` modes**, fence ready-to-run commands in code blocks. The LLM will copy those commands into a follow-up call to the agent's `exec` / `command` tool to run them in the workspace sandbox — the skill loader itself does not execute fenced blocks.
+4. **For `bash` / `python` modes**, fence ready-to-run commands in code blocks. The LLM will copy those commands into a follow-up call to the agent's `exec` / `command` tool to run them on the user's Agent, in the workspace folder by default — the skill loader itself does not execute fenced blocks.
 5. **Reference supporting files by relative path** — `templates/report.md.tpl`.
 
 > [!TIP]

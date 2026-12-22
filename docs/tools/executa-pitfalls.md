@@ -423,9 +423,11 @@ returns `AUDIO_NOT_GRANTED (-32140)`.
 1. **Inline audio needs an explicit `format`** (`wav|mp3|webm|ogg|flac|m4a`).
    The host cannot sniff a base64 blob; the SDKs default to `wav` but will
    send whatever you pass — a stray `"aac"` or `None` is rejected.
-2. **Inline is capped at 10 MB decoded** (and `audioUrl` at 25 MB / 600 s).
-   16 kHz mono PCM16 wav is 32 KB per second, so ~5 min already hits the
-   inline cap.
+2. **Inline is capped at 10 MB decoded** (and `audioUrl` at 25 MB). On top
+   of the byte caps each model has a duration cap — **5 minutes on the
+   default model**, 10 minutes on models that do not declare one;
+   `error.data.allowed.maxDurationSec` carries it. 16 kHz mono PCM16 wav is
+   32 KB per second, so ~5 min already hits the inline cap.
 3. **`-32140` means disabled or an old host.** `AUDIO_NOT_GRANTED` is
    returned only when the user disabled the Executa (re-enable it under
    Installed Apps). An old host (pre 2026-10-12) answers
@@ -437,12 +439,13 @@ returns `AUDIO_NOT_GRANTED (-32140)`.
 # Push-to-talk: record 16 kHz mono PCM16, keep clips short, always pass format.
 stt = await media.transcribe(audio_bytes=wav_bytes, format="wav", language="zh")
 
-# Long recordings: upload once (host/uploadFile or your own bucket) and pass the URL
+# Larger files (compressed audio): upload once (host/uploadFile or your own bucket)
+# and pass the URL. The model's duration cap still applies — split longer audio.
 stt = await media.transcribe(audio_url=public_https_url)
 ```
 
 - Prefer `wav` for short clips: duration is measured exactly from the header,
-  so the 600 s cap is precise.
+  so an over-long clip is rejected before it is sent.
 - Chunk by sentence/pause instead of sending one long buffer — it also gives
   the user earlier feedback.
 

@@ -156,8 +156,8 @@
       "kind": "Host API method · iframe surface",
       "group": "Audio",
       "since": "Introduced anna-app-runtime v0.20.0 / dispatcher 0.26.0 / schema 0.26.0 (2026-10-08)",
-      "direction": "Bundle (iframe) → Host RPC → app_media_facade.audio_transcribe → LLMRouter (ServiceType.STT) → OpenAI-compatible chat/completions with input_audio",
-      "summary": "Synchronous speech-to-text for a whole recording (≤10 min). Pass the audio inline (base64, ≤10 MB) or as a public `https` URL (≤25 MB). The host routes to the user's preferred speech-to-text model, returns the transcript and bills per audio second.",
+      "direction": "Bundle (iframe) → Host RPC → app_media_facade.audio_transcribe → speech-to-text model resolution (models that can transcribe a recording) → the model's transcription endpoint",
+      "summary": "Synchronous speech-to-text for a whole recording. Pass the audio inline (base64, ≤10 MB) or as a public `https` URL (≤25 MB). The duration cap depends on the model — 5 min on the default model, 10 min on models that do not declare one (`capabilities.maxDurationSec` in `llm.catalog({serviceType: 'stt'})`). The host routes to the user's preferred speech-to-text model among the models that can transcribe a recording, returns the transcript and bills per audio second.",
       "wire": {
         "json_rpc_method": "audio.transcribe",
         "auth": "Handled by the host page — the bundle never sees the token. Transport (`POST /api/v1/anna-apps/runtime/rpc`, `X-Anna-App-Token`, envelope wrapping) is described once in the section overview; the equivalent HTTP endpoints under `/api/v1/copilot/app/...` accept an `app_session_token`.",
@@ -165,7 +165,7 @@
         "timeout_s": 120,
         "http_equivalent": "POST /api/v1/copilot/app/audio/transcribe"
       },
-      "signature": "anna.audio.transcribe(args: {audioUrl?: string, audioBase64?: string, format?: 'wav'|'mp3'|'webm'|'ogg'|'flac'|'m4a', language?: string, model?: string}, opts?: {timeoutMs?: number}) => Promise<{text: string, language: string, billedCostCU: number}>",
+      "signature": "anna.audio.transcribe(args: {audioUrl?: string, audioBase64?: string, format?: 'wav'|'mp3'|'webm'|'ogg'|'flac'|'m4a', language?: string, model?: string}, opts?: {timeoutMs?: number}) => Promise<{text: string, durationSec: number, durationExact: boolean, language: string, billedCostCU: number, model: string}>",
       "params": [
         {
           "name": "audioUrl",
@@ -203,14 +203,14 @@
           "name": "model",
           "type": "string",
           "required": false,
-          "default": "user `modelPreferences.stt` → first speech-to-text model",
+          "default": "user `modelPreferences.stt` → platform default → catalogue default (`qwen-audio-3.1-asr-flash`)",
           "summary": "Optional STT model hint.",
           "notes": []
         }
       ],
       "returns": {
-        "type": "{ text: string, language: string, billedCostCU: number }",
-        "desc": "`text` is the verbatim transcript (no diarization, no timestamps on this surface)."
+        "type": "{ text: string, durationSec: number, durationExact: boolean, language: string, billedCostCU: number, model: string }",
+        "desc": "`text` is the verbatim transcript (no diarization, no timestamps on this surface). `durationSec` is exact (`durationExact: true`) for `wav` and whenever the model reports the audio length (the default model does); otherwise it is a byte-based estimate. `model` echoes the model that transcribed."
       },
       "errors": [
         {
@@ -228,19 +228,19 @@
         {
           "name": "VIDEO_INVALID_REQUEST",
           "code": -32122,
-          "desc": "Neither / both of `audioUrl` and `audioBase64`, bad base64, bad URL, unsupported `format`.",
+          "desc": "Neither / both of `audioUrl` and `audioBase64`, bad base64, bad URL, unsupported `format`, or audio the model cannot decode as the stated `format`.",
           "retryable": false
         },
         {
           "name": "AUDIO_TOO_LONG",
           "code": -32143,
-          "desc": "Recording longer than 10 min or larger than 25 MB (URL) / 10 MB (inline).",
+          "desc": "Recording longer than the model's duration cap (`data.allowed.maxDurationSec`; 300 on the default model) or larger than 25 MB (URL) / 10 MB (inline, `data.allowed.maxInlineBytes`).",
           "retryable": false
         },
         {
           "name": "AUDIO_MODEL_UNAVAILABLE",
           "code": -32146,
-          "desc": "No speech-to-text model routable.",
+          "desc": "The user has no model that can transcribe a recording. Nothing is sent to a provider.",
           "retryable": false
         },
         {
@@ -257,7 +257,8 @@
       "example": "// MediaRecorder → base64 → transcript\nconst blob = new Blob(chunks, { type: 'audio/webm' });\nconst b64 = btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));\nconst { text } = await anna.audio.transcribe({ audioBase64: b64, format: 'webm', language: 'zh' });\ninput.value = text;",
       "limitations": [
         "Whole-file, synchronous recognition only. For live / streaming ASR (partial results, barge-in) open a realtime `anna.audio.session()`.",
-        "10 min / 25 MB / 10 MB caps are hard; split long recordings client-side.",
+        "The model's duration cap (5 min on the default model) and the 25 MB / 10 MB byte caps are hard; split long recordings client-side. For `wav` the duration is checked before the audio is sent; compressed formats are rejected by the provider, with the same `AUDIO_TOO_LONG`.",
+        "Hosts before 1.1.0-beta.270 capped every model at 10 min and also listed realtime recognition models under `llm.catalog({serviceType: 'stt'})`.",
         "Inline payloads travel through postMessage + JSON — prefer `audioUrl` (e.g. an `upload.*` product) for recordings over a few MB."
       ]
     },

@@ -290,7 +290,7 @@
       "group": "Audio · LLM speech recognition",
       "since": "protocol v2.0 · media_token (aud executa-media) · matrix ≥ 2026-10-12 (`METHOD_AUDIO_TRANSCRIBE`) · nexus 1.1.0-beta.189",
       "direction": "Plugin → Agent → Nexus `POST /copilot/media/audio/transcribe` → executa_media_gate._gate_audio_transcribe → app_media_facade.audio_transcribe (request_type=EXECUTA_STT) → STT provider",
-      "summary": "Synchronous STT (≤ 10 min) from a plugin — 1:1 mirror of the App `audio.transcribe` contract under `audio/speak`'s security model; available to every installed, enabled Executa via the per-invoke `media_token`. There is no per-invoke seconds budget.",
+      "summary": "Synchronous STT from a plugin (duration cap per model: 5 min on the default model, 10 min on models that do not declare one) — 1:1 mirror of the App `audio.transcribe` contract under `audio/speak`'s security model; available to every installed, enabled Executa via the per-invoke `media_token`. There is no per-invoke seconds budget.",
       "wire": {
         "json_rpc_method": "audio/transcribe",
         "transport": "stdio JSON-RPC 2.0 (line-delimited); Agent → Nexus REST",
@@ -331,7 +331,7 @@
       ],
       "returns": {
         "type": "{ text, durationSec, durationExact, language, billedCostCU, model }",
-        "desc": "`durationSec` is exact for `wav` (header) and a byte-based estimate otherwise (`durationExact=false`). `model` echoes the resolved STT model."
+        "desc": "`durationSec` is exact for `wav` (header) and whenever the model reports the audio length (the default model does); otherwise it is a byte-based estimate (`durationExact=false`). `model` echoes the resolved STT model."
       },
       "errors": [
         {
@@ -349,7 +349,7 @@
         {
           "name": "AUDIO_TOO_LONG",
           "code": -32143,
-          "desc": "> 10 MB inline, > 25 MB URL, or > 600 s (`wav`, exact). `data.allowed` carries the cap.",
+          "desc": "> 10 MB inline, > 25 MB URL, or longer than the model's duration cap (300 s on the default model). `data.allowed` carries the cap (`maxDurationSec` / `maxInlineBytes`).",
           "retryable": false
         },
         {
@@ -361,7 +361,7 @@
         {
           "name": "AUDIO_MODEL_UNAVAILABLE",
           "code": -32146,
-          "desc": "No STT model routable.",
+          "desc": "The user has no model that can transcribe a recording. Nothing is sent to a provider.",
           "retryable": false
         },
         {
@@ -373,7 +373,7 @@
         {
           "name": "VIDEO_INVALID_REQUEST",
           "code": -32122,
-          "desc": "Neither / both of `audioBase64` + `audioUrl`, bad base64, or missing / unknown `format` for inline audio.",
+          "desc": "Neither / both of `audioBase64` + `audioUrl`, bad base64, missing / unknown `format` for inline audio, or audio the model cannot decode as the stated `format`.",
           "retryable": false
         }
       ],
@@ -384,8 +384,9 @@
       "example": "stt = host.audio.transcribe(audio_bytes=wav_16k_mono, format=\"wav\", language=\"zh\")\nquestion = stt[\"text\"]",
       "limitations": [
         "Non-streaming only — stdio has no audio-stream semantics; realtime ASR is the App-side `anna.audio.session` design.",
-        "Inline cap 10 MB (~5 min of 16 kHz mono wav); use `audioUrl` or chunk for longer recordings.",
-        "Duration is exact only for `wav`; the 600 s cap is enforced exactly for `wav` and by byte caps otherwise."
+        "Inline cap 10 MB (~5 min of 16 kHz mono wav); use `audioUrl` for larger compressed files. A single clip cannot exceed the model's duration cap even by `audioUrl` — chunk longer recordings.",
+        "For `wav` the model's duration cap is enforced before the audio is sent; compressed formats are bounded by the byte caps and rejected by the provider when over the cap, with the same `AUDIO_TOO_LONG`.",
+        "Hosts before nexus 1.1.0-beta.270 capped every model at 600 s."
       ]
     },
     {

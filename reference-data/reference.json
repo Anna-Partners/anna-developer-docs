@@ -3281,7 +3281,7 @@
         },
         {
           "name": "llm.catalog",
-          "desc": "Capability discovery: `{serviceType?: 'video_gen'|'image_gen'|'image_edit'|'tts'|'stt'}` → `{models:[{modelName, displayName, serviceTypes, isUserPreferred, capabilities, pricing}], quota:{remainingCU}}`. A service type with no routable model yields an empty list, never an error, so you can feature-detect and degrade. Prices are in CU; TTS entries carry `voices`/`defaultVoice`/`options`/`maxCharsPerCall`, video entries carry `duration`/`resolutions`/`aspectRatios`/`imageToVideo`/`audio`."
+          "desc": "Capability discovery: `{serviceType?: 'video_gen'|'image_gen'|'image_edit'|'tts'|'stt'}` → `{models:[{modelName, displayName, serviceTypes, isUserPreferred, capabilities, pricing}], quota:{remainingCU}}`. A service type with no routable model yields an empty list, never an error, so you can feature-detect and degrade. Prices are in CU; TTS entries carry `voices`/`defaultVoice`/`options`/`maxCharsPerCall`, STT entries carry `maxDurationSec`/`formats` (the `stt` list holds only models that can transcribe a recording; realtime recognition models serve `audio.session` and are not listed — host ≥ 1.1.0-beta.270), video entries carry `duration`/`resolutions`/`aspectRatios`/`imageToVideo`/`audio`."
         }
       ]
     },
@@ -3456,7 +3456,7 @@
         },
         {
           "name": "audio.transcribe",
-          "desc": "**Synchronous** STT: `{audioUrl | audioBase64 (+format), language?, model?}` → `{text, language, billedCostCU}`. Inline audio ≤10 MB, URL fetch ≤25 MB, duration ≤10 min (`AUDIO_TOO_LONG`). Routed to the user's preferred speech-to-text model; billed as `APP_STT`. For **live** recognition with partial results use the realtime `anna.audio.session()` surface instead (declare `ui.browser_permissions: [\"microphone\"]`).",
+          "desc": "**Synchronous** STT: `{audioUrl | audioBase64 (+format), language?, model?}` → `{text, durationSec, durationExact, language, billedCostCU, model}`. Inline audio ≤10 MB, URL fetch ≤25 MB. The duration cap depends on the model: 5 min on the default model, 10 min on models that do not declare one — read `capabilities.maxDurationSec` from `llm.catalog({serviceType: 'stt'})`; longer audio fails with `AUDIO_TOO_LONG` (`data.allowed.maxDurationSec`). Routed to the user's preferred speech-to-text model among the models that can transcribe a recording, then the platform default; `AUDIO_MODEL_UNAVAILABLE` when there is none. Billed as `APP_STT`. Hosts before 1.1.0-beta.270 capped every model at 10 min. For **live** recognition with partial results use the realtime `anna.audio.session()` surface instead (declare `ui.browser_permissions: [\"microphone\"]`).",
           "tags": [
             {
               "label": "sync ≤120s"

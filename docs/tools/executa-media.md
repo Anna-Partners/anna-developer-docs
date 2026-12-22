@@ -199,7 +199,7 @@ Identical semantics to `video/get_job` / `video/cancel_job`. On `succeeded`, `re
 
 ### `audio/transcribe`
 
-Synchronous speech-to-text for a recording of **≤ 10 minutes**. Send the audio **inline** (`audioBase64`, ≤ 10 MB decoded — the usual case for push-to-talk / local recordings) **or** by public `https` URL (`audioUrl`, ≤ 25 MB, SSRF-guarded); exactly one of the two.
+Synchronous speech-to-text for one recording. The length cap depends on the model the host resolves: **5 minutes on the default model**, 10 minutes on models that do not declare one (the `stt` catalogue entry's `capabilities.maxDurationSec`; hosts before nexus 1.1.0-beta.270 capped every model at 10 minutes). Send the audio **inline** (`audioBase64`, ≤ 10 MB decoded — the usual case for push-to-talk / local recordings) **or** by public `https` URL (`audioUrl`, ≤ 25 MB, SSRF-guarded); exactly one of the two.
 
 ```json
 {
@@ -237,7 +237,7 @@ Synchronous speech-to-text for a recording of **≤ 10 minutes**. Send the audio
 | `language` | no | BCP-47-ish hint (`zh`, `en`); default auto. Echoed back. |
 | `model` | no | Catalogue hint; the host resolves an STT model otherwise. |
 
-`durationSec` is **exact** for `wav` (parsed from the header) and a byte-based **estimate** for compressed formats (`durationExact: false`). The 600 s cap is enforced exactly for `wav`; other formats are bounded by the byte caps. Billing is by audio duration (`EXECUTA_STT`).
+`durationSec` is **exact** for `wav` (parsed from the header) and whenever the model reports the audio length (the default model does); otherwise it is a byte-based **estimate** (`durationExact: false`). For `wav` the model's duration cap is enforced before the audio is sent. The host cannot measure compressed formats, so there the byte caps apply and the provider rejects audio over its limit. Either way the error is `AUDIO_TOO_LONG` with `error.data.allowed.maxDurationSec`. Audio the model cannot decode as the stated `format` is a `VIDEO_INVALID_REQUEST (-32122)`. Billing is by audio duration (`EXECUTA_STT`).
 
 There is no per-invoke seconds budget: only the per-call caps above apply.
 
@@ -348,10 +348,10 @@ stt, err := c.TranscribeBytes(wavBytes, "wav", "zh", 90*time.Second)
 | `-32140` | `AUDIO_NOT_GRANTED`          | Executa not installed or disabled by the user. Also what SDKs report when the host is too old to know `audio/transcribe`. |
 | `-32141` | `AUDIO_QUOTA_EXCEEDED`       | CU pool cannot cover the character-count / duration price. |
 | `-32142` | `AUDIO_TEXT_TOO_LONG`        | `text` exceeds the model's per-call character cap. |
-| `-32143` | `AUDIO_TOO_LONG`             | Input audio exceeds the transcription caps: > 10 MB inline, > 25 MB by URL, or > 600 s (`wav`). `error.data.allowed` carries the cap. |
+| `-32143` | `AUDIO_TOO_LONG`             | Input audio exceeds the transcription caps: > 10 MB inline, > 25 MB by URL, or longer than the model's duration cap (5 min on the default model). `error.data.allowed` carries the cap (`maxDurationSec` / `maxInlineBytes`). |
 | `-32144` | `AUDIO_PROVIDER_ERROR`       | Upstream TTS/STT provider error, or the `audioUrl` could not be fetched. |
 | `-32145` | `AUDIO_VOICE_INVALID`        | Unknown `voice` — `error.data.allowed` lists valid voices. |
-| `-32146` | `AUDIO_MODEL_UNAVAILABLE`    | No active TTS/STT model matches the request. |
+| `-32146` | `AUDIO_MODEL_UNAVAILABLE`    | No active TTS/STT model matches the request. For `audio/transcribe`: the user has no model that can transcribe a recording. |
 | `-32147` | `AUDIO_CONTENT_REJECTED`     | Provider safety system rejected the text. |
 | `-32148` | `AUDIO_INVOKE_BUDGET_EXCEEDED` | **Reserved, not raised.** There is no per-invoke transcription budget. |
 | `-32160` | `MUSIC_NOT_GRANTED`          | Executa not installed or disabled by the user. Also what SDKs report when the host is too old to know `music/*`. |
@@ -377,7 +377,7 @@ stt, err := c.TranscribeBytes(wavBytes, "wav", "zh", 90*time.Second)
 > **Model-dependent parameter spaces.** Don't hardcode durations or resolutions. A `VIDEO_INVALID_REQUEST (-32122)` response carries the allowed values in `error.data`; omit optional params to let the model's defaults apply. Music is stricter: `MUSIC_FEATURE_UNSUPPORTED (-32165)` means the model *cannot* do what you asked (e.g. lyrics on Stable Audio, `durationSec` on MiniMax / Lyria) — switch to one of `error.data.alternatives` or drop the feature; the host will not adapt the request for you.
 
 > [!TIP]
-> **Recording format for `audio/transcribe`.** Prefer **16 kHz mono PCM16 `wav`** for short push-to-talk clips: the host measures duration exactly (so the 600 s cap is precise) and no decoder is involved. 10 min of 16 kHz mono wav is ≈ 19 MB — above the 10 MB inline cap — so for long recordings either chunk by sentence or upload once and pass `audioUrl`. Always set `format` for inline audio; omitting it is a `VIDEO_INVALID_REQUEST (-32122)`.
+> **Recording format for `audio/transcribe`.** Prefer **16 kHz mono PCM16 `wav`** for short push-to-talk clips: the host measures duration exactly (so the model's duration cap is checked before anything is sent) and no decoder is involved. 5 min of 16 kHz mono wav is ≈ 9.6 MB — right at the 10 MB inline cap — so for longer recordings chunk by sentence; a single clip cannot exceed the model's duration cap even by `audioUrl`. Always set `format` for inline audio; omitting it is a `VIDEO_INVALID_REQUEST (-32122)`.
 
 ## See also
 

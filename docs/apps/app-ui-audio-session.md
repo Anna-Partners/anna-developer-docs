@@ -34,7 +34,7 @@ nothing at all (`llm: "none"` — ASR events + `say()` only).
 > | Need | Use |
 > |---|---|
 > | Read a sentence aloud, no conversation | `audio.speak` (sync, URL or inline) |
-> | Transcribe a recording the user already made | `audio.transcribe` (sync, ≤10 min) |
+> | Transcribe a recording the user already made | `audio.transcribe` (sync; length cap per model, 5 min on the default) |
 > | Live conversation, partial transcripts, barge-in | **`audio.session`** |
 > | Low-latency spoken alerts while the user does something else | **`audio.session`** with `llm: "none"` + `say()` |
 > | Push-to-talk question answered by *your* agent with *your* live context | **`audio.session`** with `llm: "agent"` + `setContext()` |

@@ -260,7 +260,8 @@ new Audio(out.url).play();      // ~30 min TTL; out.model tells you who spoke
 out.params;                     // what actually reached the provider, normalised
 out.ignoredParams;              // keys this model does not declare — dropped, never surcharged
 
-// STT — whole recording, ≤ 10 min. Recording INSIDE the iframe needs
+// STT — whole recording; the length cap depends on the model (5 min on the
+// default model, see Limits below). Recording INSIDE the iframe needs
 // "browser_permissions": ["microphone"] in manifest.ui — `transcribe` alone
 // does not grant the mic (see /developers/apps/app-ui-browser-permissions).
 const blob = new Blob(chunks, { type: 'audio/webm' });
@@ -276,7 +277,16 @@ const { text } = await anna.audio.transcribe({ audioBase64: b64, format: 'webm',
 > microphone). Details: [App UI Browser Permissions](/developers/apps/app-ui-browser-permissions).
 
 Limits: `text` ≤ the model's `maxCharsPerCall` (1000–2000 depending on tier);
-inline audio ≤ 10 MB, URL fetch ≤ 25 MB, duration ≤ 10 min. Per-model knobs are
+inline audio ≤ 10 MB, URL fetch ≤ 25 MB. The duration cap for `transcribe`
+depends on the model: **5 minutes on the default model**, 10 minutes on models
+that do not declare one — read `capabilities.maxDurationSec` from
+`anna.llm.catalog({ serviceType: 'stt' })` rather than hard-coding it. Longer
+audio fails with `AUDIO_TOO_LONG` (`data.allowed.maxDurationSec` carries the
+cap); split it into segments. The `stt` catalogue lists only models that can
+transcribe a recording — realtime recognition models serve
+[`audio.session`](/developers/apps/app-ui-audio-session) and are not in it.
+(Hosts before 1.1.0-beta.270 capped every model at 10 minutes and listed the
+realtime models too.) Per-model knobs are
 validated against `capabilities.options` — a value outside its range/enum fails
 with `AUDIO_OPTION_INVALID` (`data.{key, reason, allowed}`). Knobs a model does
 not declare (e.g. `pitch` on ElevenLabs, `timestamps` on Qwen) are dropped,
@@ -324,7 +334,7 @@ errors, `allowed`.
 |---|---|---|
 | `-32001` | `APP_NOT_GRANTED` | App not installed, disabled by the user, or no active subscription |
 | `-32015` | `APP_QUOTA_EXCEEDED` | CU pool exhausted (HTTP 429) |
-| `-32122` | `VIDEO_INVALID_REQUEST` | video params outside the catalogue; also the generic validator for audio shapes (empty text, bad format/delivery/speed) |
+| `-32122` | `VIDEO_INVALID_REQUEST` | video params outside the catalogue; also the generic validator for audio shapes (empty text, bad format/delivery/speed, a recording the model cannot decode as the stated `format`) |
 | `-32123` | `VIDEO_PROVIDER_ERROR` | provider submit/render failure — hold refunded, retryable |
 | `-32124` | `VIDEO_MODEL_UNAVAILABLE` | no routable video model / unknown hint |
 | `-32125` | `VIDEO_JOB_NOT_FOUND` | unknown or foreign `jobId` |
@@ -349,10 +359,10 @@ errors, `allowed`.
 | `-32117` | `IMAGE_ASSET_NOT_FOUND` | `image.resign`: a key is not yours or malformed (`data.index`) — nothing is signed |
 | `-32312` | `IMAGE_EDIT_MASK_UNSUPPORTED` | `mask_url` on a model without `capabilities.edit.mask` |
 | `-32142` | `AUDIO_TEXT_TOO_LONG` | over `maxCharsPerCall` (`data.allowed.maxCharsPerCall`) |
-| `-32143` | `AUDIO_TOO_LONG` | recording > 10 min / > 25 MB |
+| `-32143` | `AUDIO_TOO_LONG` | recording longer than the model's cap (`data.allowed.maxDurationSec`) / > 10 MB inline (`data.allowed.maxInlineBytes`) / > 25 MB by URL |
 | `-32144` | `AUDIO_PROVIDER_ERROR` | TTS/STT provider failure — retryable |
 | `-32145` | `AUDIO_VOICE_INVALID` | unknown voice (`data.allowed` = valid voices) |
-| `-32146` | `AUDIO_MODEL_UNAVAILABLE` | no routable TTS/STT model |
+| `-32146` | `AUDIO_MODEL_UNAVAILABLE` | no routable TTS/STT model — for `transcribe`, the user has no model that can transcribe a recording |
 | `-32147` | `AUDIO_CONTENT_REJECTED` | moderation rejected the text — not billed |
 | `-32149` | `AUDIO_OPTION_INVALID` | a `params` value violates the model's `options` schema (`data.{key, reason, allowed}`) |
 

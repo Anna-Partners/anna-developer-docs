@@ -3091,7 +3091,7 @@
         },
         {
           "name": "conversation.options",
-          "desc": "What a composer needs, as `{models, executas, agents, settings}`: chat models, the user's installed Executas, their Agents with the auto-selection preview, and `preferred_model` / `thinking_default` / `sandbox_enabled` / `sandbox_path`."
+          "desc": "What a composer needs, as `{models, executas, agents, settings}`: chat models, the user's installed Executas, their Agents with the auto-selection preview, and `preferred_model` / `thinking_default`."
         }
       ]
     },
@@ -3177,7 +3177,7 @@
       "items": [
         {
           "name": "terminal.targets",
-          "desc": "The user's Agents as `{agents: [{client_id, name, kind, state, os, available, reason}], default_client_id, sandbox_enabled}`. `state` is `online` / `asleep` / `waking` / `offline`; `reason` explains `available: false` (`agent_outdated`, `sandbox`, `disabled`, `acl`). Never wakes a Cloud Agent. Also the probe for availability."
+          "desc": "The user's Agents as `{agents: [{client_id, name, kind, state, os, available, reason}], default_client_id}`. `state` is `online` / `asleep` / `waking` / `offline`; `reason` explains `available: false` (`agent_outdated`, `disabled`, `acl`). Never wakes a Cloud Agent. Also the probe for availability."
         },
         {
           "name": "terminal.list",
@@ -3219,7 +3219,7 @@
       "items": [
         {
           "name": "preview.open",
-          "desc": "Serve the HTTP server on `localhost:<port>` of the Agent to the user's browser: `{port, path?, client_id?}` → `{preview_id, port, origin, auth_url, state}`. Load `auth_url` at once — it signs the browser in and redirects to `path`; it is single-use and valid for 60 seconds. Idempotent: the same Agent and port always give the same `preview_id` and `origin`, so call it again for a fresh `auth_url`. `client_id` defaults to the Agent that runs the App's Executas. The port need not be listening yet. `state` is `connected` or `connecting`. Wakes a suspended Cloud Agent (`agent_waking` with `details.retry_after_ms` while it boots — retry). Ports 1024–65535; 16 previews per Agent; refused while sandbox mode is on (`preview_sandbox_enabled`).",
+          "desc": "Serve the HTTP server on `localhost:<port>` of the Agent to the user's browser: `{port, path?, client_id?}` → `{preview_id, port, origin, auth_url, state}`. Load `auth_url` at once — it signs the browser in and redirects to `path`; it is single-use and valid for 60 seconds. Idempotent: the same Agent and port always give the same `preview_id` and `origin`, so call it again for a fresh `auth_url`. `client_id` defaults to the Agent that runs the App's Executas. The port need not be listening yet. `state` is `connected` or `connecting`. Wakes a suspended Cloud Agent (`agent_waking` with `details.retry_after_ms` while it boots — retry). Ports 1024–65535; 16 previews per Agent.",
           "tags": [
             {
               "label": "wakes Cloud Agent",

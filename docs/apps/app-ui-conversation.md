@@ -81,7 +81,7 @@ A `Conversation` carries at least:
 | `conversation.status` | `{ conversation_uuid }` | `{ task, stream_id }` — `task` is `null` when idle |
 | `conversation.cancel` | `{ conversation_uuid, task_id, reason? }` | Stops the running task |
 | `conversation.modify` | `{ conversation_uuid, task_id, instruction }` | Sends a correction to the running task; the agent applies it at its next checkpoint |
-| `conversation.options` | `{}` | `{ models, executas, agents, settings }` — what a composer needs: chat models, the user's installed Executas (for `@`), their Agents, and `preferred_model` / `thinking_default` / `sandbox_enabled` / `sandbox_path` |
+| `conversation.options` | `{}` | `{ models, executas, agents, settings }` — what a composer needs: chat models, the user's installed Executas (for `@`), their Agents, and `preferred_model` / `thinking_default` |
 
 Notes:
 
@@ -89,6 +89,7 @@ Notes:
 - When a conversation has a `pinned_agent_id`, `conversation.send` dispatches to that Agent. It must be one of the user's own Agents, otherwise `invalid_arg`.
 - A conversation is named automatically after its first message. Poll `conversation.list` to pick the name up.
 - `message` may be empty when `attachments` is not. Upload files with [`upload.*`](/developers/apps/app-ui-host-api) and pass each one as `{ type: "<MIME type>", url }`.
+- `conversation.options` returns only `preferred_model` and `thinking_default` in `settings`. (Hosts before 1.1.0-beta.272 also returned `sandbox_enabled` and `sandbox_path`; sandbox mode no longer exists.)
 
 ## One kind of conversation
 

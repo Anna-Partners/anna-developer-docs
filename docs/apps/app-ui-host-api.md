@@ -325,7 +325,7 @@ Interactive shell sessions in a pseudo-terminal on the user's own Agent (local o
 
 | method | status | args | result |
 |---|---|---|---|
-| `terminal.targets` | ✅ | `{}` | `{ agents, default_client_id, sandbox_enabled }` — never wakes a Cloud Agent |
+| `terminal.targets` | ✅ | `{}` | `{ agents, default_client_id }` — never wakes a Cloud Agent |
 | `terminal.list` | ✅ | `{ client_id }` | `{ state, sessions }` — never wakes a Cloud Agent |
 | `terminal.open` | ✅ | `{ client_id, cols, rows, cwd? }` | Session info. Wakes a suspended Cloud Agent |
 | `terminal.attach` | ✅ | `{ client_id, sid, cols, rows }` | Session info. Takes the session over from its previous viewer |

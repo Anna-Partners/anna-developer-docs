@@ -4,7 +4,7 @@ description: "Show a web server running on localhost of the user's own Agent —
 section: apps
 slug: app-ui-preview
 order: 15
-updated: 2026-12-16
+updated: 2026-12-23
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -63,7 +63,7 @@ iframe.src = p.auth_url;
 - **Nothing has to be listening yet.** If the server starts a moment later, the user sees a notice page that refreshes every two seconds until it does.
 - **A container counts.** A port published by Docker on the Agent (`docker run -p 5173:5173 …`) is a server on `localhost:<port>` like any other. On a Cloud Agent (Anna Agent **1.1.0-beta.63** or later) the Docker daemon is started with `docker-up` ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
 - **`clientId`** picks the Agent. Leave it out to use the Agent that runs your App's Executas — the right choice when an Executa of yours started the server. Pass `anna.terminal.targets()`' `default_client_id`, or the id an Executa reported, to be explicit.
-- **`open` wakes a sleeping Cloud Agent.** While it boots, the call fails with `agent_waking` and `details.retry_after_ms`; retry until it succeeds. A Cloud Agent that is asleep because the user is out of credits is not woken and keeps answering `agent_waking`, so bound the retries ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
+- **`open` wakes a sleeping Cloud Agent.** While it boots, the call fails with `agent_waking` and `details.retry_after_ms`; retry until it succeeds. A Cloud Agent that cannot be woken — the user is out of credits, the machine is being moved to another host, or its host has no room for it — is not woken and keeps answering `agent_waking`, so bound the retries ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
 - **`path`** starts with `/` (default `/`, at most 2048 characters) and may carry a query string.
 
 To open the preview in a new browser tab, get a new `auth_url` for it:
@@ -91,7 +91,7 @@ Call `list` about once a minute **while the preview is visible**, and stop when 
 - It tells the platform that someone is watching. A Cloud Agent stays awake while a preview on it served a request within the last minute **and** an App asked about it recently — for up to 24 hours after the last `open` or `list`. A preview nobody watches does not keep the Agent awake.
 - It tells you what to show. A preview's `state` is `connected`, `connecting` or `expired`; an `expired` preview, or one missing from the list while the Agent is `online`, comes back with `open`.
 
-`list` never wakes a Cloud Agent: for a sleeping one it answers `{ state: "asleep", previews: [] }`. When a Cloud Agent is suspended the server process on it is frozen, not stopped; after the next `open` the page is served again from where it was.
+`list` never wakes a Cloud Agent: for a sleeping one it answers `{ state: "asleep", previews: [] }`. When a Cloud Agent is suspended the server process on it is frozen, not stopped; after the next `open` the page is served again from where it was. A machine with more than 4 GB of memory is shut down when it sleeps instead: the server process ends and has to be started again after the next `open` ([what a Cloud Agent has](/developers/apps/app-ui-terminal#what-a-cloud-agent-has)).
 
 ```js
 await anna.preview.close({ previewId: p.preview_id });   // one preview

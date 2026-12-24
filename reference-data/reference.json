@@ -2818,8 +2818,8 @@
               "desc": "Per-user APS key-value + object storage (get/set/list/delete/save_text/get_url). Wired through user-path middleware, therefore inherit-only today — sandbox sessions use the `storage.*` Host API instead."
             },
             {
-              "name": "write_todos / get_todos / spawn_subagent / launch_async_agent …",
-              "desc": "Planning + orchestration built-ins (todo tracking, sub-agents, async background agents). Coupled to the host agent's state graph, therefore inherit-only."
+              "name": "create_skill_executa / update_skill_executa / delete_skill_executa / search_skill_executa",
+              "desc": "Create and manage the user's own skill Executas. Act on the user's account, therefore inherit-only."
             },
             {
               "name": "tool_<owner>_<slug>__<tool> …",

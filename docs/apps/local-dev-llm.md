@@ -4,7 +4,7 @@ description: "Develop apps that call llm.complete or anna.agent.session against 
 section: apps
 slug: local-dev-llm
 order: 17
-updated: 2026-12-04
+updated: 2026-12-24
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -139,7 +139,7 @@ Each line of the JSONL fixture is a `MockEntry`:
   requested.
 
   ```jsonl
-  {"ns":"agent","method":"session.run","events":[{"payload":{"event":"tool_call","call_id":"mock-call-1","name":"read_document","arguments":{},"timeout_ms":120000}},{"payload":{"event":"sse","choices":[{"delta":{"content":"Done."},"index":0}]}}]}
+  {"ns":"agent","method":"session.run","events":[{"payload":{"event":"tool_call","call_id":"mock-call-1","name":"read_document","arguments":{},"timeout_ms":240000}},{"payload":{"event":"sse","choices":[{"delta":{"content":"Done."},"index":0}]}}]}
   ```
 
 This mode is what CI uses — see

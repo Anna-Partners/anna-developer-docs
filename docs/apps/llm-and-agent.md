@@ -4,7 +4,7 @@ description: "Call llm.complete and run a multi-turn agent session from inside y
 section: apps
 slug: llm-and-agent
 order: 16
-updated: 2026-12-09
+updated: 2026-12-24
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -470,7 +470,7 @@ progress from them.
 | handler returns | the result | `tool_end` |
 | handler throws | the error message | `tool_end { is_error: true }` |
 | arguments do not match `inputSchema` | the validation error — **your handler is not called** | `tool_end { is_error: true }`, no `tool_call` frame |
-| nothing answers within `timeout_ms` (120 s: page closed, handler hung) | `tool '<name>' timed out…` | `tool_end { is_error: true }` |
+| nothing answers within `timeout_ms` (240 s: page closed, handler hung) | `tool '<name>' timed out…` | `tool_end { is_error: true }` |
 | `session.cancel()` / `session.delete()` | — (the run stops) | `task_cancelled` |
 
 A call always ends, and the run goes on.
@@ -749,10 +749,10 @@ A run is bounded by the user's quota, by `cancel`, and by these:
 |---|---|---|
 | Wall clock | 4 hours | The run ends with an `error` frame, `code: "timeout"` |
 | Steps (`recursion_limit`) | the user's own agent setting (200 by default); a larger value you pass is honored up to 10 000 | The run ends with `code: "recursion_limit"` |
-| One custom-tool call | 120 seconds | The tool call fails; the run continues |
+| One custom-tool call | 240 seconds (120 seconds before host 1.1.0-beta.267) | The tool call fails; the run continues |
 | One frame | 64 KiB — so custom-tool arguments are at most 48 KB | The call is rejected |
 | A tool result | 50 000 characters | Truncated |
-| Concurrent runs per user | 10 | Further runs wait in the queue; one that waits 120 seconds ends with `code: "queue_timeout"` |
+| Concurrent runs per user | 10 | Further runs wait in the queue; one that waits 120 seconds ends with `code: "queue_timeout"`. Before host 1.1.0-beta.276 a run that was under way could get that code by mistake, when 10 minutes passed without a tool call starting or ending |
 
 A run that hits the wall clock or the step limit has not lost its work: the
 session keeps everything up to that point. Start another run on the same
@@ -802,7 +802,7 @@ alike:
   "call": 101,
   "model": "…",
   "window": 1048576,
-  "usage":    { "input_tokens": 61240, "output_tokens": 1222, "cache_read_tokens": 3461, "cache_write_tokens": 0, "credits": 71.4 },
+  "usage":    { "input_tokens": 61240, "output_tokens": 1222, "cache_read_tokens": 3461, "cache_write_tokens": 0, "reasoning_tokens": 730, "credits": 71.4, "thinking_credits": 9.8 },
   "estimate": { "total": 62933, "system_prompt": 3400, "tools": 3633, "summary": 900, "history": 40000, "current_turn": 15000 },
   "budget":   { "output": 104857, "system_prompt": 52428, "tools": 104857, "current_turn": 104857, "keep": 209715, "compact_at": 786432 },
   "messages": { "stored": 200, "stored_tokens": 88000, "stored_limit": 2000, "sent": 84 },
@@ -815,7 +815,7 @@ alike:
 |---|---|
 | `call` | Model calls so far in this run |
 | `window` | The model's context window, in tokens (`null` when the model's configuration does not say) |
-| `usage` | What the **provider** counted for this call. `input_tokens` is what the model actually read. `credits` is what the user was charged for the call, in the platform's credits — the summary written just before it (`summary: "created"`) included |
+| `usage` | What the **provider** counted for this call. `input_tokens` is what the model actually read. `credits` is what the user was charged for the call, in the platform's credits — the summary written just before it (`summary: "created"`) included. `reasoning_tokens` is the part of `output_tokens` that was thinking, and `thinking_credits` the part of `credits` it took |
 | `estimate` | The platform's own estimate of the request it sent, by part. Rough: use it for proportions, and `usage` for the total |
 | `budget` | The platform's budgets, each a share of `window`. When `estimate.total` exceeds `compact_at` (75% of the window by default), the older history is summarized and about `keep` (20%) of the recent history is kept as it was. A model with a one-million-token window is compacted at about 786 000 tokens, one with 128 000 at 96 000 |
 | `messages` | The session as stored (`stored`, `stored_tokens`; at most `stored_limit` messages are kept) and how many messages were sent |
@@ -841,6 +841,12 @@ window is and how far the run is from being compacted.
   `0`. To show what one task cost, add up `usage.credits` over its calls —
   a task that spans several runs (a resumed one) is then counted whole.
   `credits` is new in host 1.1.0-beta.255 and absent before it.
+- `thinking_credits` is there whenever `usage.credits` is, and `0` for a call
+  that did not think. Add it up the way you add up `credits`; there is no
+  total of it in `totals`. Do not work it out from `reasoning_tokens`: output
+  tokens cost several times what input tokens do, so a call whose output was
+  mostly thinking can still have spent most of its credits elsewhere. Both
+  fields are new in host 1.1.0-beta.275.
 - The frame is new in host 1.1.0-beta.254. Older hosts do not send it;
   treat frames with an `event` you do not know as ones to skip.
 - Host 1.1.0-beta.255 renamed the budget fields: `history_limit` (a limit on

@@ -4,7 +4,7 @@ description: "Give your App the user's long-lived conversations — memory, pers
 section: apps
 slug: app-ui-conversation
 order: 15
-updated: 2026-12-15
+updated: 2026-12-24
 estimated_minutes: 8
 category: "App UI"
 ---
@@ -129,7 +129,7 @@ tool frame.
 
 ## Conversations without tools
 
-A conversation created with `tools_disabled: true` never gets a tool: no Executa, no file or shell access, no sub-agents, no image or video generation — in every run, whichever client sends the message. Memory and persona still apply. Mentions (`executa_ids`, `app_ids`, pinned ones included) are ignored there.
+A conversation created with `tools_disabled: true` never gets a tool: no Executa, no file or shell access, no image or video generation — in every run, whichever client sends the message. Memory and persona still apply. Mentions (`executa_ids`, `app_ids`, pinned ones included) are ignored there.
 
 Use it when the conversation will hold **content the user did not write** — messages from another person, a web page, an email. Text like that can contain instructions aimed at the model; without tools, the worst it can do is skew an answer.
 
@@ -206,7 +206,17 @@ if (task && stream_id) {
 |---|---|---|---|
 | `null` | — | Idle | Show the history |
 | running | set | A run your App can follow | `anna.conversation.attach(...)` — frames are de-duplicated by sequence number |
-| running | `null` | Started outside the Host API (REST, a voice call), or older than one hour | Show "running", poll `conversation.status` every few seconds, reload `conversation.messages` when it ends |
+| running | `null` | Started outside the Host API (REST, a voice call) | Show "running", poll `conversation.status` every few seconds, reload `conversation.messages` when it ends |
+
+Before host 1.1.0-beta.276, `conversation.status` answered `task: null` for a run that had been going for more than 10 minutes, so a reloaded window took it for finished.
+
+### How long a run may go on
+
+A run in a conversation may take **60 minutes** (30 before host 1.1.0-beta.276; [agent sessions](/developers/apps/llm-and-agent) have 4 hours). Past that it ends with an error ([either shape](#sending-a-message)). What it wrote up to then stays in the history; send another message to carry on.
+
+Frames are kept for 30 minutes. A window that attaches to an older run gets the latest 30 minutes and what follows; the beginning is in `conversation.messages` once the run is over, so reload the history then.
+
+Anna does the work within the run. From host 1.1.0-beta.276 she has no sub-agents or background agents to hand it to, so a finished run means the work is finished — nothing arrives in the conversation afterwards.
 
 ## Voice
 

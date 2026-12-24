@@ -4,7 +4,7 @@ description: "Open real shell sessions on the user's own Agent — full-screen p
 section: apps
 slug: app-ui-terminal
 order: 15
-updated: 2026-12-16
+updated: 2026-12-23
 estimated_minutes: 12
 category: "App UI"
 ---
@@ -157,7 +157,7 @@ The shell is the user's login shell, started in `cwd` when that is a directory a
 
 `open` and `attach` wake a suspended Cloud Agent before they return, which can take most of a minute; the SDK waits up to 120 seconds for them. If the Agent is still starting, they fail with `agent_waking` — wait a few seconds and call again.
 
-A Cloud Agent that is asleep because the user is [out of credits](#what-a-cloud-agent-has) is not woken. `open` and `attach` keep failing with `agent_waking` for as long as that lasts, and `targets` keeps reporting the Agent as `asleep`. The host shows the user an "Out of credits" notice when the App opens, so give up after a bounded number of attempts instead of retrying forever.
+Some Cloud Agents cannot be woken although nothing is wrong with them: the user is [out of credits](#what-a-cloud-agent-has), the machine is being moved to another host, or its host has no room for it right now (the last two from host **1.1.0-beta.273**). Such a machine is not woken. `open` and `attach` keep failing with `agent_waking` for as long as that lasts, and `targets` keeps reporting the Agent as `asleep` — `offline` while it is being moved. The host shows the user a notice that says which it is when the App opens, so give up after a bounded number of attempts instead of retrying forever.
 
 ## Flow control
 
@@ -193,7 +193,7 @@ if (alive || state === "asleep") {
 ```
 
 - `attach` **takes the session over**. A session has one viewer at a time: the window that was attached before — another tab, another browser, another device — receives `state: "superseded"`.
-- `attach` fails with `session_not_found` when the session is gone. After a Cloud Agent wakes, that is the normal outcome if the machine was rebuilt rather than resumed.
+- `attach` fails with `session_not_found` when the session is gone. After a Cloud Agent wakes, that is the normal outcome if the machine was shut down or rebuilt rather than frozen — which is how a machine with more than 4 GB of memory [goes to sleep](#what-a-cloud-agent-has).
 - An Agent keeps up to 16 sessions. Sessions nobody has attached to for 72 hours are ended, and at most 10 can be opened per minute; past either limit `open` fails with `session_limit`.
 - Use `list` to show the user what is still running. A session left behind by a closed window keeps consuming the user's machine until somebody ends it.
 
@@ -205,7 +205,7 @@ if (alive || state === "asleep") {
 |---|---|---|
 | `live` | Connected | — |
 | `reconnecting` | The browser lost the realtime channel, or the Agent stopped answering | Nothing. It returns to `live` by itself and missed output is redelivered |
-| `asleep` | The Cloud Agent was suspended. The session is frozen with it | Call `attach` when the user comes back; it wakes the Agent |
+| `asleep` | The Cloud Agent went to sleep. The session is frozen with it, or — on a machine with more than 4 GB of memory — ended with it | Call `attach` when the user comes back; it wakes the Agent, and fails with `session_not_found` if the session did not survive |
 | `offline` | The local Agent went offline | Nothing. It returns to `live` when the Agent does, if the Agent process did not restart |
 | `superseded` | Another window attached to the session | Offer to take it back with `attach` |
 | `ended` | The session no longer exists. `reason` is `"agent_restarted"` or `"closed"` | Discard the `TerminalSession` |
@@ -216,15 +216,17 @@ A Cloud Agent stays awake while a session on it is running a foreground program 
 
 ## What a Cloud Agent has
 
-A Cloud Agent is a Linux machine of the user's own. A shell there runs as `agent`, and `sudo` needs no password. The session's home directory is on the persistent volume; the rest of the root filesystem — `apt` packages, `/etc` — is reset when the machine restarts.
+A Cloud Agent is a Linux machine of the user's own. A shell there runs as `agent`, and `sudo` needs no password. The session's home directory is on the persistent volume. The rest of the root filesystem — `apt` packages, `/etc` — stays until the machine is upgraded or reconfigured, and is then reset; a user who wants those changes back afterwards puts the commands in `~/.config/anna/boot.sh`, which runs at every boot. (Before host **1.1.0-beta.273** it was reset whenever the machine restarted or went to sleep without being frozen.)
 
 From host **1.1.0-beta.259** a running Cloud Agent uses the user's credits. It goes to sleep when it has been idle — after 2 hours by default; the user can set it from 5 minutes to never — and when the credits run out. Nothing is deleted in either case, but a machine that is out of credits stays asleep until the user has credits again.
+
+From host **1.1.0-beta.273** the user can give the machine up to 16 dedicated vCPUs and 128 GB of memory. How a machine sleeps depends on its memory: with up to 4 GB it is frozen, and every program on it carries on when it wakes; with more it is shut down, so the programs running on it — terminal sessions included — end, while files and installed system packages stay.
 
 **Docker** is installed from Anna Agent **1.1.0-beta.63** — the Engine, Buildx and Compose — but its daemon does not start with the machine. `docker-up` starts it and is safe to run again; a user who wants it after every restart puts `docker-up` in `~/.config/anna/boot.sh`.
 
 - Images, containers and volumes are kept on the persistent volume (`/data/docker`). They survive a restart and an image upgrade, and they count against the volume's capacity.
 - A port a container publishes (`docker run -p 3000:3000 …`) listens on `localhost` of the Agent, where [`preview.*`](/developers/apps/app-ui-preview) can serve it.
-- Containers do not keep a Cloud Agent awake. They are frozen with the machine when it sleeps and carry on when it wakes.
+- Containers do not keep a Cloud Agent awake. They are frozen with the machine when it sleeps and carry on when it wakes; on a machine with more than 4 GB of memory they stop with it instead.
 
 A local Agent has whatever its user installed.
 

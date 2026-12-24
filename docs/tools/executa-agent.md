@@ -4,7 +4,7 @@ description: "Drive stateful, tool-using Anna Agent sessions from a stdio plugin
 section: tools
 slug: executa-agent
 order: 10
-updated: 2026-12-17
+updated: 2026-12-24
 estimated_minutes: 11
 ---
 
@@ -230,7 +230,7 @@ Session tools need no manifest entry and no user consent: the handler runs in an
 {"jsonrpc":"2.0","method":"agent/session.frame",
  "params":{"run_id":"run_3f9a1c0b7d2e4a55","seq":7,
            "frame":{"event":"tool_call","call_id":"0193a5c2-7d1e-7c44-9b0a-2f6d1e8a4b77","name":"replace_text",
-                    "arguments":{"find":"teh","replace":"the"},"timeout_ms":120000,
+                    "arguments":{"find":"teh","replace":"the"},"timeout_ms":240000,
                     "seq":7,"stream_id":"strm_8c1d0e2f4a6b7c90"}}}
 ```
 
@@ -272,7 +272,7 @@ The tool's start and end still arrive as `raw` frames (`raw.choices[0].delta.too
 | handler returns | the result | `tool_end` |
 | handler raises | the error message | `tool_end` with `is_error: true` |
 | arguments do not match `inputSchema` | the validation error — **your handler is not called** | `tool_end` with `is_error: true`, no `tool_call` frame |
-| nothing answers within `timeout_ms` (120 s) | `tool '<name>' timed out…` | `tool_end` with `is_error: true` |
+| nothing answers within `timeout_ms` (240 s) | `tool '<name>' timed out…` | `tool_end` with `is_error: true` |
 | the `tool_call` frame could not be pushed live | `tool call was not delivered to the plugin…` | `tool_end` with `is_error: true` |
 | `agent/session.cancel` / `agent/session.delete` | — (the run stops) | the run ends as cancelled |
 
@@ -296,9 +296,9 @@ A call always ends, and the run goes on.
   The first answer wins; anyone who can reach the session may give it.
 - **The tool set is fixed when the session is created.** `run`'s `allowed_tools` can narrow it by name for one turn.
 - **Without `tool_handlers`**, handle `tool_call` frames yourself and call `session.tool_result(call_id, content, attachments=..., is_error=...)`. Answering a call that already ended fails with `-32049` — ignore it.
-- **In the conversation, your tools join the conversation's tool kit.** A session your Executa creates in the conversation inherits the conversation's tools (see [Tool surface follows the hosting App](#tool-surface-follows-the-hosting-app)); your session tools are added for the main agent only — sub-agents it spawns do not see them. A session tool whose name is already used there fails the run before the model is called, with an `error` frame whose `code` is `custom_tool_name_conflict`; it never shadows the conversation's tool. Prefix your names (`notes_read`, not `read`) — the conversation's tool kit can grow.
+- **In the conversation, your tools join the conversation's tool kit.** A session your Executa creates in the conversation inherits the conversation's tools (see [Tool surface follows the hosting App](#tool-surface-follows-the-hosting-app)); your session tools are added to them. A session tool whose name is already used there fails the run before the model is called, with an `error` frame whose `code` is `custom_tool_name_conflict`; it never shadows the conversation's tool. Prefix your names (`notes_read`, not `read`) — the conversation's tool kit can grow. From host 1.1.0-beta.276 that tool kit no longer has `spawn_subagent`, `launch_async_agent`, `list_agents`, `check_agent`, `correct_agent`, `cancel_agent` or `confirm_agent_result`: drop them from your system prompts.
 - **An older Anna Agent drops `tools` silently.** The SDK detects that (`granted_tools` lacks your tool names), deletes the session and raises an error with code `-32008` — it never leaves you with a tool-less agent that makes results up.
-- **Handler time counts against the run's wall clock** (4 hours), and each call has its own 120 seconds. A handler that needs longer should start the work, return at once, and let the model ask for the result with another tool.
+- **Handler time counts against the run's wall clock** (4 hours), and each call has its own 240 seconds (120 seconds before host 1.1.0-beta.267). A handler that needs longer should start the work, return at once, and let the model ask for the result with another tool.
 
 ## Long-running work
 
@@ -311,7 +311,7 @@ An agent run started by an Executa may take hours and call tools hundreds of tim
 | Silence between host and platform | 60 seconds without a byte (the platform sends a keepalive every 15) | `-32046`, `no data from Nexus for 60s; the run was cancelled upstream` |
 | First byte | 180 seconds — a sleeping Cloud Agent may have to be woken first | the same |
 | `run()` in the SDKs | no limit by default (`timeout=None`); pass one if you want it | — |
-| One session-tool call | 120 seconds | The call fails, the run continues |
+| One session-tool call | 240 seconds (120 seconds before host 1.1.0-beta.267) | The call fails, the run continues |
 | Frames in the response | 4096 | Longer runs are delivered live only — see [Limits and recovery](#limits-and-recovery) |
 
 What makes that work, and what your plugin has to do:

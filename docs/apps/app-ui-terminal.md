@@ -4,7 +4,7 @@ description: "Open real shell sessions on the user's own Agent — full-screen p
 section: apps
 slug: app-ui-terminal
 order: 15
-updated: 2026-12-23
+updated: 2026-12-25
 estimated_minutes: 12
 category: "App UI"
 ---
@@ -85,6 +85,8 @@ type Target = {
 | `acl` | The Agent has not picked up its terminal permission yet. This clears by itself shortly after the Agent comes online — ask again in a few seconds |
 
 `targets` never wakes a Cloud Agent. An `asleep` Cloud Agent is a valid target: `open` wakes it.
+
+`default_client_id` is [the window's Agent](/developers/apps/app-ui-sdk#the-windows-agent): the one the user picked with **Open with**, otherwise their default Agent.
 
 (Hosts before 1.1.0-beta.272 had a sandbox mode that refused shell sessions: `targets` also returned `sandbox_enabled`, `reason` could be `sandbox`, and `open` / `attach` failed with `terminal_sandbox_enabled`. Sandbox mode no longer exists. A Local Agent of version 1.1.0-beta.65 or earlier that was running with it on is reported as `agent_outdated` until the user restarts or updates that Agent.)
 

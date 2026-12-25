@@ -4,7 +4,7 @@ description: "Call llm.complete and run a multi-turn agent session from inside y
 section: apps
 slug: llm-and-agent
 order: 16
-updated: 2026-12-24
+updated: 2026-12-25
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -46,6 +46,17 @@ list** for sandbox agent sessions:
 `fixed` sessions bind to one of the **current user's** registered Anna
 Agent clients — `fixed_client_id` must belong to the user (otherwise
 `-32004 invalid request`); an offline client is accepted with a warning.
+
+**An `auto` session can come back as `fixed`** (host **1.1.0-beta.277** or
+later). When the user opened your App on a particular Agent with **Open
+with**, an `auto` session that can act on the user's machine — it has
+`fs_*`, `exec_run`, `browser_*` or another tool you declared in
+`ui.host_api.agent.tools` — is created as `fixed` to
+[the window's Agent](/developers/apps/app-ui-sdk#the-windows-agent), so its
+tools run where the window's Executas run. `submode` and `fixed_client_id` in
+the reply say what you got. The session stays on that Agent when you resume it
+from another window. Sessions with only server-side tools or your own custom
+tools are not affected.
 
 ### 1.1 Tool surface — declaration is consent
 

@@ -3705,7 +3705,7 @@
         },
         {
           "name": "tools.invoke",
-          "desc": "Call one tool by id with structured `args` and an optional clamped `timeoutMs` (**max 90 s** — the public edge's held-request ceiling). Routes through the user's online Executa Agent over NATS, strips two envelope layers, and returns the plugin payload — or a stable error code (`tool_timeout`, `tool_failed`, `executa_unavailable`, `agent_unavailable`, `permission_denied` (`tool_id` not in `required_executas` / `optional_executas`, or the Executa not installed / disabled), `invalid_arg`). Calls that may outlive 90 s belong on `tools.invokeAsync`.",
+          "desc": "Call one tool by id with structured `args` and an optional clamped `timeoutMs` (**max 90 s** — the public edge's held-request ceiling). Routes to the window's Agent over NATS — the one the user picked with Open with, otherwise their default — and never to another, strips two envelope layers, and returns the plugin payload — or a stable error code (`tool_timeout`, `tool_failed`, `executa_unavailable`, `agent_unavailable`, `permission_denied` (`tool_id` not in `required_executas` / `optional_executas`, or the Executa not installed / disabled), `invalid_arg`). Calls that may outlive 90 s belong on `tools.invokeAsync`.",
           "tags": [
             {
               "label": "timeoutMs"

@@ -4,7 +4,7 @@ description: "Embed the Anna App SDK in your bundle and call host APIs from insi
 section: apps
 slug: app-ui-sdk
 order: 13
-updated: 2026-12-16
+updated: 2026-12-25
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -176,11 +176,22 @@ const { result } = await anna.tools.invoke({
 });
 ```
 
-The host resolves the `tool_id` against `(plugin_name, tool_name)` from the Executa registry, then invokes the Executa over NATS on the user's currently-online Anna Agent. If no agent is online you get `agent_unavailable`.
+The host resolves the `tool_id` against `(plugin_name, tool_name)` from the Executa registry, then invokes the Executa over NATS on [the window's Agent](#the-windows-agent). If that Agent is not online you get `agent_unavailable`.
 
 Only the `tool_id`s in `required_executas` / `optional_executas` can be invoked, and the Executa must be installed and enabled for the user.
 
 Required Executas are deployed and reachable by the time your bundle starts — the host [does not load the app](/developers/apps/app-manifest) until they are. Optional ones carry no such guarantee: `tools.invoke` can fail with `executa_not_deployed` (the platform is already deploying it) or `agent_waking` (the user's Cloud Agent is starting). Both are raised before the tool runs and carry `details.retriable: true`. The host retries once on its own; if the error still reaches you, back off and retry, and subscribe to `anna.tools.onChanged(cb)` to re-run `tools.list` when a deployment lands. A call to a required Executa can surface the same two errors when a running window loses its Agent for longer than the host holds the call.
+
+### The window's Agent
+
+A user can have several Agents: a Cloud Agent, and Local Agents on their own computers. Each window of your App works with exactly one of them (host **1.1.0-beta.277** or later):
+
+- By default it is the user's **default Agent**. When the user changes the default, the window follows.
+- When the user opened your App with **Open with** and picked an Agent, the window keeps that Agent until it is closed, and its title bar shows the Agent's name. Windows your App opens from it with `anna.window.open_view` stay on the same Agent. An App opened with `anna.apps.launch` does not.
+
+`tools.invoke`, `tools.invokeAsync`, `tools.list` and `preview.*` all go to the window's Agent, and `anna.terminal.targets()` returns it as `default_client_id`. If it is offline, calls fail; the host never runs them on another Agent instead. (Earlier hosts could run a tool on the Cloud Agent when the default was an offline Local Agent.)
+
+Two windows of your App can be open on two Agents at the same time. `anna.storage` and `anna.files` are shared between them; files on the Agent's disk are not. Do not store a path or a `client_id` in `anna.storage` and assume that the next window runs on the same machine.
 
 ## Title, resize, close
 

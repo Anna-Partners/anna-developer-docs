@@ -4,7 +4,7 @@ description: "Drive stateful, tool-using Anna Agent sessions from a stdio plugin
 section: tools
 slug: executa-agent
 order: 10
-updated: 2026-12-24
+updated: 2026-12-25
 estimated_minutes: 11
 ---
 
@@ -73,6 +73,8 @@ The host also sends one **notification** in the other direction — `agent/sessi
 | `label`           | no       | Free-text trace label                                                 |
 | `tools`           | no       | Tools that exist only in this session and are executed by your plugin: `[{name, description, inputSchema}]` (see *Session tools* below) |
 | `persistent`      | no       | `true` for a session that expires after 30 days without use and has no 24-hour cap (the default is 30 minutes idle, 24 hours at most). `kind=agent` only. See [Long-running work](#long-running-work) |
+
+**Where the tools of the session run.** An `auto` session that can act on the user's machine — it inherits the conversation's tools, or has a tool such as `fs_*` or `exec_run` — runs those tools on the Agent your Executa runs on, also when the user's default Agent is another one, and stays there when the default changes (host **1.1.0-beta.277** or later). This holds for sessions created from an App's tool call or from background work; a session created during a conversation follows the conversation's Agent. Session tools always run in your process.
 
 ### `agent/session.run` params
 

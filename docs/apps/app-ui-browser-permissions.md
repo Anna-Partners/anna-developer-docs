@@ -4,7 +4,7 @@ description: "Declare the browser features (Permissions Policy) your App iframe 
 section: apps
 slug: app-ui-browser-permissions
 order: 18
-updated: 2026-11-02
+updated: 2026-12-25
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -58,7 +58,12 @@ from the allow-list below; duplicates and unknown values fail
 Everything else (`payment`, `usb`, `midi`, `xr-spatial-tracking`,
 `publickey-credentials-get`, `sync-xhr`, motion sensors) is rejected.
 `clipboard-write` needs no declaration — the browser's default already allows
-it for your same-origin document.
+it for your same-origin document. Neither does `focus-without-user-activation`:
+from host **1.1.0-beta.279** every App document gets it, so `element.focus()`
+works as soon as your window opens. Without it Chrome (158 and later) ignores
+`focus()` until the user has clicked inside your window, and their keystrokes go
+to the Dashboard. You cannot declare it, you do not need to republish, and
+frames you embed do not get it.
 
 **Privacy-tier** features are shown to reviewers alongside the manifest's
 [capability declarations](/developers/apps/app-manifest#capability-declarations).

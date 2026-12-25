@@ -4,7 +4,7 @@ description: "RPC namespaces and methods your iframe can call on the host, with 
 section: apps
 slug: app-ui-host-api
 order: 14
-updated: 2026-12-15
+updated: 2026-12-25
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -279,6 +279,11 @@ for (const job of jobs) {
 - Need more? Post on the forum with your app id and workload shape.
 - Result cap: 256 KB. Bigger payloads must go through `host/uploadFile`
   and return a reference (`result_too_large` otherwise).
+- A job that fails with `executa_not_deployed` found no plugin on the Agent —
+  its files were deleted, for example. The host repairs the deployment but does
+  **not** run the job again, because it cannot know whether the job had side
+  effects; submit it again if that is safe (host **1.1.0-beta.277** or later;
+  earlier hosts reported `tool_failed`).
 - Cancel is **cooperative and idempotent**: the agent first cancels the
   command task gracefully (the plugin process and its other invokes are
   untouched), falling back to process-group kill after 500 ms.
@@ -544,7 +549,7 @@ For **working-draft installs** (`0.0.0-draft`) the manifest is re-projected on e
 | `permission_denied` | `credentials` provider not in `ui.host_api.credentials`; storage scope not in `storage.scopes`; `tools.*` `tool_id` not in `required_executas` / `optional_executas` |
 | `invalid_arg` | Pydantic validation failure on `args` |
 | `not_found` | window closed; storage key missing |
-| `agent_unavailable` | `tools.invoke` could not route to the user's Anna Agent (no NATS listener) |
+| `agent_unavailable` | `tools.invoke` could not route to [the window's Agent](/developers/apps/app-ui-sdk#the-windows-agent) (no NATS listener). It is never routed to another Agent |
 | `executa_error` | Executa returned a non-zero error |
 | `tool_timeout` | `tools.invoke` exceeded the per-call `timeoutMs` (clamped by `InvokeTimeoutPolicy`); host emitted a best-effort cancel on `matrix.cancel.{client_id}` |
 | `subcall_timeout` | A reverse-RPC subcall (storage / image / upload) timed out while the outer `tools.invoke` was still alive; `details.subcall` names the channel |

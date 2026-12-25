@@ -4,7 +4,7 @@ description: "Ship one binary per platform — single-file or full multi-file bu
 section: tools
 slug: executa-binary
 order: 12
-updated: 2026-12-09
+updated: 2026-12-25
 estimated_minutes: 10
 ---
 
@@ -46,6 +46,8 @@ The Agent auto-detects the host as `"{os}-{arch}"` (lowercase, normalized). Use 
 | Windows ARM64 | `windows-arm64` |
 
 The Agent applies aliases so `amd64`/`x64` are folded into `x86_64` automatically. Resolution falls back from exact match → OS prefix (`darwin-*`) → wildcard (`*` / `any` / `universal`) → single-entry maps.
+
+**The platforms you ship decide where your App can be used** (host **1.1.0-beta.277** or later). When a required Executa has no build for the user's default Agent, the App is greyed out on the Dashboard with the reason, and opening a window on that Agent is refused. The user can still install it, and open it on another Agent with **Open with**. An Agent whose platform is not known is never refused. Cloud Agents are `linux-x86_64`: an App without that build does not run on them.
 
 ## `binary_urls` — value can be a string OR an asset dict
 

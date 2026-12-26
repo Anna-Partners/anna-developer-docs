@@ -4,7 +4,7 @@ description: "Open a full-duplex voice session from your bundle — streaming AS
 section: apps
 slug: app-ui-audio-session
 order: 17
-updated: 2026-12-15
+updated: 2026-12-26
 estimated_minutes: 10
 category: "App UI"
 ---
@@ -38,6 +38,7 @@ nothing at all (`llm: "none"` — ASR events + `say()` only).
 > | Live conversation, partial transcripts, barge-in | **`audio.session`** |
 > | Low-latency spoken alerts while the user does something else | **`audio.session`** with `llm: "none"` + `say()` |
 > | Push-to-talk question answered by *your* agent with *your* live context | **`audio.session`** with `llm: "agent"` + `setContext()` |
+> | Live captions for several audio tracks (microphone + a shared tab) | **`audio.session`** with `llm: "none"`, [one per track](#multiple-live-transcripts-in-one-window) |
 > | A voice call inside a chat thread the user comes back to | **`audio.session`** with `llm: "conversation"` + `conversation_uuid` |
 
 ## How it reaches the host
@@ -63,9 +64,10 @@ Consequences you can rely on:
 
 - The iframe never sees a token, cookie or socket — the sandbox invariants of
   [App UI Overview](/developers/apps/app-ui-overview) hold unchanged.
-- One session per window (the bridge and the server both enforce it;
-  `concurrency_limit` otherwise). There is no per-user cap.
-- Closing the window or reloading the iframe ends the session automatically.
+- A window can hold several sessions at once. Each has its own connection,
+  events and billing; one that fails, drops or ends never affects the others —
+  see [Multiple live transcripts in one window](#multiple-live-transcripts-in-one-window).
+- Closing the window or reloading the iframe ends its sessions automatically.
 - Hosts without the relay (older dashboards, SDK < 0.21.0) answer
   `unknown_method` / `not_supported` — feature-detect with
   `typeof anna.audio?.session === "function"` and fall back to `audio.speak`.
@@ -152,11 +154,16 @@ Three details that are easy to get wrong:
 - **Call `flushAudio()` when the button is released.** Streaming ASR only
   finalizes a sentence after it hears trailing *silence*; once you stop sending
   frames the pending half-sentence would never become `asr_final`. `flushAudio()`
-  finalizes it immediately (the demo measures ~0.5 s).
+  finalizes it immediately (the demo measures ~0.5 s). You can resume sending
+  right away: audio sent after it belongs to the next sentence, and none is
+  dropped.
 - **Expect `asr_paused` / `asr_resumed`.** After `vs.asrIdleTimeoutSec` (15 s)
   without audio the host parks the recogniser; your next `sendAudio` rebuilds it
   transparently (~0.3–0.6 s added to the first word). Nothing to handle — show a
-  status if you like.
+  status if you like. If the recogniser cannot be rebuilt you get an `asr_error`
+  and the session stays open: the host retries on your next audio, waiting 1 s
+  at first and up to 15 s between attempts. Audio sent in between is not
+  transcribed, so tell the user captions are interrupted until `asr_resumed`.
 - **`interrupted` fires for barge-in and for a pre-empting `say`, not for your
   own `interrupt()`** — stop your player yourself after calling it.
 
@@ -247,6 +254,67 @@ What differs from `llm: "agent"`:
   and `none` and rejects `llm: "conversation"` with `invalid_request` — test
   this mode against the platform.
 
+## Multiple live transcripts in one window
+
+Open one `llm: "none"` session per audio track to know where every line came
+from, even when people talk over each other. A meeting App, for example,
+transcribes the microphone and the audio of a shared tab separately:
+
+```js
+// manifest ui.browser_permissions: ["microphone", "display-capture"]
+async function openCaptions(source) {
+  const vs = await anna.audio.session({ llm: "none", language: "en" });
+  let startedAt = null;
+  vs.on("asr_partial", ({ text }) => {
+    startedAt ??= Date.now();
+    renderLive(source, text);
+  });
+  vs.on("asr_final", ({ text }) => {
+    addLine({ source, text, at: startedAt ?? Date.now() });
+    startedAt = null;
+  });
+  return vs;
+}
+
+const mic = await openCaptions("microphone");
+let shared = null;
+try {
+  shared = await openCaptions("shared");
+} catch (e) {
+  if (e.code !== "concurrency_limit") throw e;
+  // An older host allows one session: mix the tracks and label the source as unknown.
+}
+
+// Send each track's 16 kHz PCM16 to its own session only:
+//   mic.sendAudio(micPcm16);  shared?.sendAudio(sharedPcm16);
+
+async function stopSharing() {
+  stopSharedCapture();      // 1. stop sending audio
+  await shared?.end();      // 2. its last asr_final arrives before this resolves
+  shared = null;            //    the microphone captions keep running
+}
+```
+
+- **Detecting support** is opening the second session, as above. It happens
+  before you send any audio, and an idle session costs nothing. Users who
+  already had Anna open when the host was updated need to refresh the page.
+- **Merge the tracks by when a sentence started** — the arrival of its first
+  `asr_partial` (`at` above), not of its `asr_final`.
+- **`end()` a track you are done with; `flushAudio()` one you will resume.**
+  With `llm: "none"`, `end()` waits up to about a second for the last words.
+  Do not open and close sessions to mute a track — just stop sending audio.
+- **Avoid echo.** With loudspeakers the microphone also picks up the meeting
+  audio and you get every line twice. Suggest headphones, and keep
+  `echoCancellation` on.
+- **Shared audio depends on the browser.** The user has to tick "share audio"
+  in the browser's dialog, and mobile WebViews cannot capture it. If
+  `getDisplayMedia` returns no audio track, open the microphone session only.
+- **Several `agent` / `conversation` sessions** also work, but their voices
+  overlap unless your App queues playback, and two of them should not use the
+  same `conversation_uuid`.
+- **Tell participants they are being transcribed**, and follow the recording
+  laws that apply to them.
+
 ## Live context: what to put in, what to keep out
 
 `setContext` is the right place for *facts the model needs to answer the next
@@ -293,7 +361,7 @@ runtime failures arrive as `error` events.
 |---|---|
 | `permission_denied` | Window not yours / inactive |
 | `not_granted` | App not installed, disabled by the user, or no active subscription |
-| `concurrency_limit` | A session is already open for this window |
+| `concurrency_limit` | Older hosts only: they allow one session per window. Refresh the page, or fall back to a single session |
 | `not_supported` | Host feature flag off, or no WebSocket in this page |
 | `quota_exhausted` | CU pool empty (at open or during the periodic check) |
 | `asr_not_available` / `tts_not_available` | No realtime ASR / TTS model routable for this user |
@@ -335,7 +403,10 @@ checklist.
 `SpeechRecognition` stands in for ASR, your local `agent.session` for the LLM,
 `speechSynthesis` for TTS. Event names and payload shapes match production, so
 the loop above runs unchanged; latency, voices and `tts_audio` PCM are **not**
-representative — verify those on staging. `llm: "conversation"` is not
+representative — verify those on staging. With CLI ≥ 0.1.78 a window can hold
+several sessions. `SpeechRecognition` only hears the system microphone, so one
+session at a time gets real transcripts; the others answer `flushAudio()` /
+`end()` with a placeholder `asr_final` such as `[mock] 2.0s of audio`. `llm: "conversation"` is not
 available in the harness (`invalid_request`).
 
 The reference App is

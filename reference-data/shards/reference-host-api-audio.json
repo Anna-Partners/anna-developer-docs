@@ -382,7 +382,7 @@
         {
           "name": "concurrency_limit",
           "code": null,
-          "desc": "A voice session is already open for this window (one per window, enforced in the bridge and server-side). No per-user cap.",
+          "desc": "Older hosts only (nexus < 1.1.0-beta.281): they allow one session per window. Refresh the page, or fall back to a single session.",
           "retryable": true
         },
         {
@@ -461,9 +461,9 @@
       "limitations": [
         "Not a dispatcher RPC — requires a host page with the bridge relay (nexus ≥ 1.1.0-beta.189; the local harness mocks it with `SpeechRecognition` / `speechSynthesis`). Hosts without it reply `unknown_method` / `not_supported`.",
         "Upstream audio must be 16 kHz mono PCM16; chunks ≤32 KB (the SDK splits). `sendAudio` is fire-and-forget: when the host socket buffers >256 KB the bridge drops the newest chunks (counted in the bridge's `session.close` reply, not surfaced by `end()`).",
-        "ASR connections are paused after `asrIdleTimeoutSec` (15 s) without audio and rebuilt on the next frame (`asr_paused` / `asr_resumed`, ~0.3–0.6 s). Call `flushAudio()` when the user releases push-to-talk — streaming ASR only finalizes after trailing silence frames.",
+        "ASR connections are paused after `asrIdleTimeoutSec` (15 s) without audio and rebuilt on the next frame (`asr_paused` / `asr_resumed`, ~0.3–0.6 s). Call `flushAudio()` when the user releases push-to-talk — streaming ASR only finalizes after trailing silence frames; audio sent right after it starts the next sentence. If a rebuild fails you get `asr_error` and the host retries on later audio with a 1 → 15 s backoff; audio sent in between is not transcribed (nexus ≥ 1.1.0-beta.281).",
         "`setContext` is replace-only and applies from the **next** utterance. The composed per-run system prompt (your `system` + the `<live_context>` fence) is validated like any App system prompt — boundary-forging tokens (`<system>`, `<safety`, `<app_system_prompt>`, `system:`) fail the turn with `processing_error` — and html-escaped by the agent builder, so markup in your context is inert; never put instructions the user cannot see in it. `say` has a single pending slot server-side (`normal` queues one; a newer one replaces it → `say_done{status:'replaced'}`); any interruption drops the pending say.",
-        "One session per window; no per-user cap. Session lifetime ≤3 h. Apps cannot choose ASR/TTS models (user preferences apply); `vad.silenceMs` is not configurable.",
+        "A window can hold several sessions; each has its own connection, events and billing (nexus ≥ 1.1.0-beta.281, no SDK upgrade needed). With `llm:'none'`, `end()` delivers the last `asr_final` before it resolves. Session lifetime ≤3 h. Apps cannot choose ASR/TTS models (user preferences apply); `vad.silenceMs` is not configurable.",
         "Mobile (anna-mobile shell): foreground-only — WKWebView suspends `getUserMedia` in the background; listen to `host.app_state` and pause/end the session. Android requires a development build (Expo Go cannot grant the WebView microphone).",
         "Agent-session idle TTL is 30 min: after a long silence the next turn transparently re-creates the agent session (history resets; `context` is unaffected).",
         "`llm:'conversation'` is not mocked by `anna-app dev`: the harness voice relay accepts only `agent` / `none` and rejects it with `invalid_request` — test it against the platform."

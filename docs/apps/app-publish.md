@@ -4,7 +4,7 @@ description: "Walk an app through review and into the Anna App Store."
 section: apps
 slug: app-publish
 order: 7
-updated: 2026-12-17
+updated: 2026-12-27
 estimated_minutes: 5
 category: "Distribution & Lifecycle"
 ---
@@ -92,7 +92,14 @@ Once the app reaches `APPROVED` (or `PUBLISHED`), the developer can publish indi
 
 - The app appears in the public App Store list (`status == PUBLISHED`).
 - New installs auto-install the app's `required_executas`.
-- `install_count`, `rating_avg`, `rating_count`, and `is_featured` are tracked on `AnnaApp` (rating/featured are admin-driven).
+- `install_count`, `rating_avg` and `rating_count` are tracked on `AnnaApp`. The app's store page shows the number of installs from 100 on and the rating from 5 ratings on; store cards show neither.
+- From host **1.1.0-beta.283** the store is arranged in shelves. Search and the [category](/developers/apps/app-listing#category) pages list every published app; the shelves show a selection:
+  - **New arrivals** — the 12 newest apps whose first version was published in the last 30 days.
+  - **Trending this week** — the 10 apps with the most users in the last 7 days, from 3 users on. Your own use does not count, and Anna's own apps are left out.
+  - One shelf per category — the 9 apps of the category with the most users in the last 7 days.
+  - Featured shelves, picked by the Anna team.
+
+  A shelf with too few apps is not shown.
 
 ## 6. Rejection
 

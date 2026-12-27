@@ -4,7 +4,7 @@ description: "The bugs that show up most often when authors build Executa plugin
 section: tools
 slug: executa-pitfalls
 order: 14
-updated: 2026-11-27
+updated: 2026-12-27
 estimated_minutes: 8
 ---
 
@@ -514,6 +514,8 @@ See [Sampling → Thinking models](/developers/tools/executa-sampling#thinking-m
 - `puppeteer` re-downloads Chrome during `npm install` even though you meant
   to use the platform browser.
 - Headless rendering works on your machine but crashes on Cloud Agents.
+- Screenshots time out on a Mac whose display is off, and work again once it
+  is on.
 - Your code pins an exact Chrome build (`146.0.7680.153`) and breaks on the
   next platform upgrade.
 
@@ -527,6 +529,9 @@ Common mistakes:
   own Chrome (hundreds of MiB into your build);
 - forgetting `--no-sandbox --disable-dev-shm-usage` — Cloud Agents run as a
   non-root user without user namespaces and with a tiny `/dev/shm`;
+- launching with Puppeteer without `--disable-field-trial-config` — Chrome for
+  Testing then runs test experiments, one of which stops drawing while a
+  Mac's display is off;
 - pinning to an exact Chrome build — the platform follows the Playwright pin
   and only promises major-version stability windows.
 
@@ -534,8 +539,9 @@ Common mistakes:
 
 - Use `puppeteer-core` + `executablePath: process.env.ANNA_CHROME_EXECUTABLE`,
   and set `"puppeteer": {"skipDownload": true}` in `package.json`.
-- Always launch with `args: ["--no-sandbox", "--disable-dev-shm-usage"]` for
-  cloud compatibility (harmless on desktop).
+- Always launch with `args: ["--disable-field-trial-config", "--no-sandbox",
+  "--disable-dev-shm-usage"]`: the first for Macs, the other two for Cloud
+  Agents, all three harmless elsewhere.
 - Compare Chrome versions by **major** only, and declare
   `runtime.requires` (e.g. `{"chrome": ">=140 <147"}`) so installs fail
   loudly rather than render wrongly after an upgrade.

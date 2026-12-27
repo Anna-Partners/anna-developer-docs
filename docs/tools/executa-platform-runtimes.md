@@ -4,7 +4,7 @@ description: "Use the Agent's preinstalled Chrome for Testing and the shared Nod
 section: tools
 slug: executa-platform-runtimes
 order: 13
-updated: 2026-12-17
+updated: 2026-12-27
 estimated_minutes: 8
 ---
 
@@ -135,9 +135,18 @@ const puppeteer = require("puppeteer-core");   // NOT "puppeteer" — it downloa
 const browser = await puppeteer.launch({
   executablePath: process.env.ANNA_CHROME_EXECUTABLE,
   headless: true,
-  args: ["--no-sandbox", "--disable-dev-shm-usage"], // required on Cloud Agents
+  args: [
+    "--disable-field-trial-config",              // keeps drawing while a Mac's display is off
+    "--no-sandbox", "--disable-dev-shm-usage",   // required on Cloud Agents
+  ],
 });
 ```
+
+- Pass `--disable-field-trial-config`. Chrome for Testing turns on Chromium's
+  list of test experiments, and in Chrome 145 one of them stops all drawing
+  while a Mac's display is off: `page.screenshot()` then waits until it times
+  out, although the page itself loaded. The flag puts those features back to
+  their defaults. Playwright passes it for you; Puppeteer does not.
 
 - Set `"puppeteer": { "skipDownload": true }` in `package.json` (or
   `PUPPETEER_SKIP_DOWNLOAD=1` in CI) so your build never pulls a Chrome.

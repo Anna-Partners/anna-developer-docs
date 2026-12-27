@@ -4,7 +4,7 @@ description: "The store-facing metadata you fill in on the Listing tab of the De
 section: apps
 slug: app-listing
 order: 6
-updated: 2026-04-22
+updated: 2026-12-27
 estimated_minutes: 4
 category: "Distribution & Lifecycle"
 ---
@@ -17,7 +17,7 @@ The **Listing** tab of the [Developer Console](/developer) writes directly to th
 |---|---|---|---|
 | Name | `name` | yes | 1–120 chars |
 | Slug | `slug` | yes (create only) | 3–80 chars; pattern `^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$` (no leading/trailing hyphen); globally unique; **immutable after creation** |
-| Category | `category` | yes | One of: `productivity`, `developer-tools`, `creative`, `data`, `lifestyle`, `education`, `communication`, `entertainment`, `utilities` |
+| Category | `category` | yes | One of: `productivity`, `developer-tools`, `creative`, `games`, `data`, `lifestyle`, `education`, `communication`, `entertainment`, `utilities`. See [Category](#category) |
 | Short description (tagline) | `tagline` | no | ≤160 chars |
 | Long description | `description` | no | ≤20000 chars |
 | Logo URL | `logo_url` | no | ≤500 chars. See [Logo upload](#logo-upload) for the recommended path |
@@ -26,6 +26,14 @@ The **Listing** tab of the [Developer Console](/developer) writes directly to th
 | Homepage URL | `homepage_url` | no | ≤500 chars |
 | Support URL | `support_url` | no | ≤500 chars |
 | Privacy URL | `privacy_url` | no | ≤500 chars |
+
+## Category
+
+An app is in exactly one category. From host **1.1.0-beta.283**:
+
+- The Console has no preselected value: choose one when you create the app.
+- `games` is a category of its own. An earlier host rejects it; use `entertainment` there.
+- The Anna team may place an app in a different category in the store. Your own choice is kept and stays in the Console form, with a note that says where the store shows the app. Changing your choice — in the Console or with `anna-app apps sync-meta` — is saved, but the store follows it only once the Anna team lifts the placement.
 
 ## Logo upload
 

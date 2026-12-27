@@ -4,7 +4,7 @@ description: "Open a full-duplex voice session from your bundle — streaming AS
 section: apps
 slug: app-ui-audio-session
 order: 17
-updated: 2026-12-26
+updated: 2026-12-27
 estimated_minutes: 10
 category: "App UI"
 ---
@@ -340,17 +340,27 @@ Two rules:
 
 ## Cost model — only what you send is billed
 
-ASR is billed per *recognised* second (`APP_STT`), TTS per synthesised
-character (`APP_TTS`); LLM turns are billed by the agent session (or, for
-`llm: "conversation"`, by the conversation) as usual. An
-open-but-silent session costs **nothing**, so:
+ASR is billed on the usage the recognition model reports (`APP_STT`), TTS per
+synthesised character (`APP_TTS`); LLM turns are billed by the agent session
+(or, for `llm: "conversation"`, by the conversation) as usual. A session that
+is open but receives no audio costs **nothing**.
 
-- Gate `sendAudio` behind push-to-talk or your own wake-word / VAD
-  (`mic.onLevel(rms)` is a cheap input). Streaming an open mic for an hour is
-  the single most expensive thing an App can do.
+What counts as usage depends on the user's recognition model:
+
+- **The default model is billed per token.** Silence adds almost nothing.
+- **Duration-billed models charge for elapsed audio**, including the pauses
+  between two sentences.
+
+So:
+
+- Send only the audio you need transcribed: gate `sendAudio` behind
+  push-to-talk or your own wake-word / VAD (`mic.onLevel(rms)` is a cheap
+  input). Your App can't choose the recognition model, so don't assume silence
+  is free.
 - Use `llm: "none"` when you only need `say()` or raw transcripts.
 - `end()` returns `{total_asr_seconds, total_tts_characters}` — show it to users
-  in long sessions, and watch `quota_warning`.
+  in long sessions, and watch `quota_warning`. `total_asr_seconds` is the length
+  of the recognised speech, **not** the billed amount.
 
 ## Errors
 

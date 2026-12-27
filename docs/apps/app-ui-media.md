@@ -4,7 +4,7 @@ description: "Generate video and music (async jobs), synthesize speech and trans
 section: apps
 slug: app-ui-media
 order: 16
-updated: 2026-11-27
+updated: 2026-12-27
 estimated_minutes: 10
 category: "App UI"
 ---
@@ -17,7 +17,7 @@ Four Host API namespaces let an App bundle use the platform's media stack
 | `anna.video.*` | `generate`, `getJob`, `cancelJob`, `listJobs` (+ SDK sugar `generateAwait`) | **async job** — returns a `vjob_…` id, progress via `media_job` SSE events | `APP_VIDEO_GEN` — CU **pre-charged** on submit, settled / refunded at the terminal state |
 | `anna.music.*` | `generate`, `getJob`, `cancelJob`, `listJobs` (+ `generateAwait`) | **async job** — returns a `mjob_…` id, same `media_job` events; `idempotencyKey` replay within 24 h | `APP_MUSIC_GEN` — pre-charged per song / per second / per started minute (model's billing unit), settled / refunded |
 | `anna.audio.*` | `speak` (TTS), `transcribe` (STT) | **synchronous** (HTTP timeout 120 s) | `APP_TTS` per character · `APP_STT` per audio second |
-| `anna.audio.session()` | realtime voice session (`sendAudio` / `setContext` / `say` / events) — see [App UI Audio Session](/developers/apps/app-ui-audio-session) | **streaming** over a host-bridge-relayed WebSocket; not an RPC | `APP_STT` per recognised second · `APP_TTS` per character |
+| `anna.audio.session()` | realtime voice session (`sendAudio` / `setContext` / `say` / events) — see [App UI Audio Session](/developers/apps/app-ui-audio-session) | **streaming** over a host-bridge-relayed WebSocket; not an RPC | `APP_STT` on the usage the recognition model reports ([details](/developers/apps/app-ui-audio-session#cost-model-only-what-you-send-is-billed)) · `APP_TTS` per character |
 | `anna.llm.catalog` | capability discovery | synchronous | free |
 
 Everything travels over the normal RPC envelope (`postMessage → Host Bridge →

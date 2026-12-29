@@ -4,7 +4,7 @@ description: "Declare `form_factors`, adapt your bundle for the Anna mobile laun
 section: apps
 slug: app-mobile
 order: 16
-updated: 2026-10-14
+updated: 2026-12-29
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -56,6 +56,17 @@ Apps that declare `"mobile"` are checked against every row of this table during 
 | **No dependence on multi-window / window-geometry host APIs** | The mobile shell is a single-window stack. `window.open_view` works (it pushes onto the stack), but layouts that assume side-by-side windows or call geometry methods (move/resize) must degrade gracefully — geometry calls are no-ops on mobile |
 | **Realtime voice sessions are foreground-only** — if you use [`anna.audio.session()`](/developers/apps/app-ui-audio-session), handle the shell's `host.app_state {state}` event (`active` / `inactive` / `background`, mirrored from React-Native `AppState`) and release push-to-talk / `end()` on anything but `active` | Grep the bundle for `host.app_state`; background the app mid-session on a device — WKWebView suspends `getUserMedia`, so a session that keeps running is a bug, not a feature |
 | **Do not override the shell-injected `viewport` meta** | Grep the bundle HTML for `<meta name="viewport"` — remove your own; the mobile shell injects the correct one |
+
+## Live updates on a phone
+
+From host **1.1.0-beta.284**, the mobile shell keeps the same realtime connection as the desktop dashboard. Your App needs no change and no new SDK version:
+
+- **Streams arrive frame by frame.** Replies from `anna.agent.session` and other streaming calls show up as they are produced. Earlier hosts polled on mobile: the first text appeared after about 16 seconds, then in batches every 5 seconds.
+- **Coming back to the foreground.** The shell checks the connection and reconnects within seconds if it has died. Frames missed in between are delivered in order, once each.
+- **Windows the assistant opens appear on the phone**, on top of the stack. Windows the user opens on a computer do not.
+- **`entry_payload` and `runtime_state_synced` events are delivered**, as on the desktop. Subscribe with `anna.on(...)` if your view is `single_instance`.
+
+Still not available on a phone: [`anna.terminal`](/developers/apps/app-ui-terminal), which answers `not_supported`.
 
 ## Testing without a device
 

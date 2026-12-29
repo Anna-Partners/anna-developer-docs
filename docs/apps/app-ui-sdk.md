@@ -4,7 +4,7 @@ description: "Embed the Anna App SDK in your bundle and call host APIs from insi
 section: apps
 slug: app-ui-sdk
 order: 13
-updated: 2026-12-25
+updated: 2026-12-29
 estimated_minutes: 5
 category: "App UI"
 ---
@@ -188,6 +188,8 @@ A user can have several Agents: a Cloud Agent, and Local Agents on their own com
 
 - By default it is the user's **default Agent**. When the user changes the default, the window follows.
 - When the user opened your App with **Open with** and picked an Agent, the window keeps that Agent until it is closed, and its title bar shows the Agent's name. Windows your App opens from it with `anna.window.open_view` stay on the same Agent. An App opened with `anna.apps.launch` does not.
+
+The Anna mobile app offers the same choice as **Open With…** when the user long-presses an App (host **1.1.0-beta.284** or later, with an up-to-date mobile app). The Agent's name is shown under the window title.
 
 `tools.invoke`, `tools.invokeAsync`, `tools.list` and `preview.*` all go to the window's Agent, and `anna.terminal.targets()` returns it as `default_client_id`. If it is offline, calls fail; the host never runs them on another Agent instead. (Earlier hosts could run a tool on the Cloud Agent when the default was an offline Local Agent.)
 

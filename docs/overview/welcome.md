@@ -4,11 +4,11 @@ description: "What you can build for Anna, and how to find your way around."
 section: overview
 slug: welcome
 order: 1
-updated: 2026-04-23
+updated: 2026-12-29
 estimated_minutes: 3
 ---
 
-Anna is a universal AI agent — and almost everything she does at runtime is something a third-party developer can extend, replace, or compose.
+Anna is an AI OS built around people — and almost everything she does at runtime is something a third-party developer can extend, replace, or compose.
 
 This hub is the single source of truth for that work. It covers the two building blocks you can ship — **Executa** (the umbrella for both **Tools** and **Skills**) and **Anna Apps** — and walks you from "hello world" to a published listing in the App Store.
 

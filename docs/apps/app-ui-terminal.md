@@ -4,7 +4,7 @@ description: "Open real shell sessions on the user's own Agent — full-screen p
 section: apps
 slug: app-ui-terminal
 order: 15
-updated: 2026-12-25
+updated: 2026-12-29
 estimated_minutes: 12
 category: "App UI"
 ---
@@ -53,7 +53,7 @@ try {
 
 | code | host |
 |---|---|
-| `not_supported` | A host without the realtime channel — the mobile shell |
+| `not_supported` | A host that has no terminal (the mobile shell), or a platform without the realtime channel |
 | `not_implemented` | `anna-app dev`, which has no Agent to connect to |
 | `unknown_method` | A platform older than dispatcher 0.39.0 |
 | `terminal_disabled` | The platform has switched the terminal off |
@@ -263,4 +263,4 @@ See [Local Development](/developers/apps/local-dev).
 | `network` | The realtime channel is reconnecting. Retry shortly |
 | `not_found` | `clientId` is not one of the user's Agents |
 | `invalid_arg` | Missing or malformed argument |
-| `not_supported` | This host has no realtime channel |
+| `not_supported` | This host has no terminal (the mobile shell), or the platform has no realtime channel |

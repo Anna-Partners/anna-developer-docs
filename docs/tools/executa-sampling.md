@@ -4,7 +4,7 @@ description: "Let your plugin ask the host to perform an LLM completion on the u
 section: tools
 slug: executa-sampling
 order: 9
-updated: 2026-11-27
+updated: 2027-01-01
 estimated_minutes: 12
 ---
 
@@ -106,15 +106,18 @@ The host replies on stdin (the same channel) with the result:
 When the plugin sends `modelPreferences`, Nexus resolves the model in this order:
 
 ```
-1. hints[*].name → first active model whose model_name CONTAINS the hint
-                   (case-insensitive substring). With costPriority > 0,
-                   ties break to cheapest.
+1. hints[*].name → the active model whose model_name EQUALS a hint; else the
+                   first one whose model_name CONTAINS a hint (both are
+                   case-insensitive). With costPriority > 0, ties break to
+                   cheapest.
 2. (no hints / no match) → user.settings.preferred_model
 3. (preferred_model unset) → default provider's cheapest active model
 ```
 
 > [!TIP]
 > Plugins should normally **omit `modelPreferences` entirely** so the user's saved preference applies. Hints are for tools whose quality strictly requires a particular model family.
+
+A full name always wins over the names that contain it — `openai/gpt-6-luna` never selects `openai/gpt-6-luna-pro`. This needs host **1.1.0-beta.291** or later; an earlier host treats every hint as a part of a name.
 
 ## Structured output (`responseFormat`)
 

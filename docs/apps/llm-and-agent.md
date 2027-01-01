@@ -4,7 +4,7 @@ description: "Call llm.complete and run a multi-turn agent session from inside y
 section: apps
 slug: llm-and-agent
 order: 16
-updated: 2026-12-25
+updated: 2027-01-01
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -293,6 +293,11 @@ Rules and semantics:
   // models[].pricing                     → { unit: "per_million_tokens", inputCU, outputCU,
   //                                          costMultiplier }   // the ×N the platform shows next to a model
   ```
+
+  To run on the model the user picked, pass its full `modelName` as the hint:
+  a full name selects exactly that model, while a part of one selects the
+  first model whose name contains it
+  ([Model selection](/developers/tools/executa-sampling#model-selection-precedence)).
 
   Refuse an image for a model whose `supportsVision` is `false` instead of
   letting the run fail. `costMultiplier`, a `supportsVision` that matches the

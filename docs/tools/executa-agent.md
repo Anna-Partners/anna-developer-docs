@@ -4,7 +4,7 @@ description: "Drive stateful, tool-using Anna Agent sessions from a stdio plugin
 section: tools
 slug: executa-agent
 order: 10
-updated: 2026-12-25
+updated: 2027-01-01
 estimated_minutes: 11
 ---
 
@@ -84,7 +84,7 @@ The host also sends one **notification** in the other direction — `agent/sessi
 | `content`           | yes      | The user message of this turn                                        |
 | `attachments`       | no       | Images for a vision model: `{ "type": "image/png", "data": "<base64>" }` or `{ "type", "url" }` |
 | `systemPrompt`      | no       | System prompt for this run only                                      |
-| `modelPreferences`  | no       | `{ "hints": [{ "name": "<model>" }] }` — the model for this run; the user's main model otherwise |
+| `modelPreferences`  | no       | `{ "hints": [{ "name": "<model>" }] }` — the model for this run; the user's main model otherwise. A full model name selects exactly that model, a part of one the first that contains it — see [Model selection](/developers/tools/executa-sampling#model-selection-precedence) |
 | `thinking`          | no       | How much the model thinks before it answers: `true` / `false`, or `{ "enabled": bool, "effort": "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max", "budgetTokens": int }`. Absent: the model's own default. The platform maps it to the model and reports what it applied in the `run_meta` frame's `thinking` — a setting the model cannot follow is ignored, never an error. Same field as on [`sess.run`](/developers/apps/llm-and-agent#32b-thinking-models-thinking). Needs SDK ≥ 0.5.0 and Agent ≥ 1.1.0-beta.62; an older Agent drops it |
 | `allowed_tools`     | no       | Narrow the session's tools by name for this turn                     |
 | `recursion_limit`   | no       | Steps the run may take (see [Long-running work](#long-running-work)) |

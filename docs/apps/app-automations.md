@@ -15,7 +15,7 @@ With the **Automations** app, a user has another App do something later, or agai
 - **You start what the user would have started by hand.** A run leaves an ordinary result in your App: a document, a thread, a report. There is no separate place for automated work.
 - **You keep no schedule.** Time is kept on the user's Agent by the Automations app. The platform checks each start and hands it to your App.
 
-It needs host **1.1.0-beta.290** or later, and `@anna-ai/app-schema` ≥ 0.42.0 and `@anna-ai/cli` ≥ 0.1.79 to validate. An older host rejects a manifest with `automations`.
+It needs host **1.1.0-beta.290** or later, and `@anna-ai/app-schema` ≥ 0.42.0 and `@anna-ai/cli` ≥ 0.1.79 to validate. An older host rejects a manifest with `automations`. A parameter of type `model` needs host **1.1.0-beta.291**, `@anna-ai/app-schema` ≥ 0.43.0 and `@anna-ai/cli` ≥ 0.1.80.
 
 ## Declare the actions
 
@@ -43,7 +43,8 @@ It needs host **1.1.0-beta.290** or later, and `@anna-ai/app-schema` ≥ 0.42.0 
               { "value": "short", "label": { "en": "One page", "zh": "一页" } },
               { "value": "full", "label": { "en": "In full", "zh": "完整" } }
             ]
-          }
+          },
+          { "name": "model", "type": "model", "required": false, "title": { "en": "Model", "zh": "模型" } }
         ]
       }
     ]
@@ -58,13 +59,30 @@ It needs host **1.1.0-beta.290** or later, and `@anna-ai/app-schema` ≥ 0.42.0 
 | `actions[].name` | `^[a-z][a-z0-9_]{0,39}$`, unique in the App. Do not rename it: the user's automations refer to it |
 | `actions[].title`, `description` | A text, or one text per language. The latter must have `en` |
 | `actions[].params[]` | At most 12. **Every value is a string** |
-| `params[].type` | `text`, or `choice` |
+| `params[].type` | `text`, `choice`, or `model` — see [Let the user choose a model](#let-the-user-choose-a-model) |
 | `params[].choices` | The fixed choices of a `choice`, at most 50 |
 | `params[].dynamic` | `true` when the choices of a `choice` are asked from your handler. Exactly one of `choices` and `dynamic` |
-| `params[].required` | Defaults to `true` |
+| `params[].required` | Defaults to `true`. A `model` must say `false` |
 | `params[].default` | For a fixed `choice`, one of its values. A dynamic one has no default |
 
 This section says what can be started **in your App**. It touches nobody else's data, so it is not a [capability declaration](/developers/apps/app-manifest#capability-declarations). Starting *other* Apps is one — see [Starting other Apps](#starting-other-apps).
+
+### Let the user choose a model
+
+An automation that runs every morning often does well with a cheaper model than the one the user works with. Add a parameter of type `model`, and the form offers the models this user can use, the cheapest first:
+
+- **You list no models.** The platform fills in the choices, so `choices`, `dynamic` and `default` are not allowed. An action has at most one `model` parameter.
+- **It is always optional.** `"required": false` is mandatory: models are retired, and an automation must be able to go without one. When the user chooses nothing, the parameter is **not in `params`**; use the model your App would use anyway, and say in the action's `description` which one that is.
+- **What you receive is the full name of the model**, such as `openai/gpt-6-luna`. Pass it as the first hint of [`agent/session.run`](/developers/tools/executa-agent#agentsessionrun-params) — a full name selects exactly that model:
+
+```python
+model = args["params"].get("model")
+session.run(prompt, model_preferences={"hints": [{"name": model}]} if model else None)
+```
+
+- **It was usable a moment ago.** The platform checks the model before each start. When it is gone, the start fails with `model_unavailable` and your App is not called; no other model is used in its place.
+
+Use the model for the work of this run only. Do not store it as your App's or the project's setting: the user chose it for the automation.
 
 ## Handle a start
 
@@ -261,7 +279,7 @@ An App whose work is a [durable conversation](/developers/apps/app-ui-conversati
 ```
 
 - `ui.host_api.conversation` must be `true`.
-- Each action has exactly one required `text` parameter named `prompt`, and may have a `choice` named `thread` with the values `new` and `last`. Nothing else.
+- Each action has exactly one required `text` parameter named `prompt`, and may have a `choice` named `thread` with the values `new` and `last`, and a `model` named `model`, which the platform sets on the conversation. Nothing else.
 - Your window is opened with `{"conversation": "<uuid>"}`.
 
 ## Starting other Apps
@@ -270,7 +288,7 @@ The Automations app has no private path. An App that starts actions of the user'
 
 | Method | Arguments | Result |
 |---|---|---|
-| `automations/catalog` | — | `{ apps: [{ app_id, name, logo_url, needs_agent, unsupported_agents, actions }] }` — the installed Apps with an `automations` section |
+| `automations/catalog` | — | `{ apps: [{ app_id, name, logo_url, needs_agent, unsupported_agents, actions }] }` — the installed Apps with an `automations` section. A `model` parameter arrives as a fixed `choice`, so you only ever see `text` and `choice` |
 | `automations/options` | `app_id`, `action`, `param`, `agent_client_id` | `{ options }` |
 | `automations/start` | `app_id`, `action`, `params`, `run_id`, `automation`, `agent_client_id?`, `previous?` | `{ status: "started", open }`, `{ status: "skipped", reason }` or `{ status: "failed", code, message, retriable }` |
 | `automations/environment` | `agent_client_id` | The user's Agents, how long that Agent may be idle before it sleeps, and the user's credits |

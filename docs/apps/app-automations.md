@@ -69,9 +69,9 @@ This section says what can be started **in your App**. It touches nobody else's 
 
 ### Let the user choose a model
 
-An automation that runs every morning often does well with a cheaper model than the one the user works with. Add a parameter of type `model`, and the form offers the models this user can use, the cheapest first:
+An automation that runs every morning often does well with a cheaper model than the one the user works with. Add a parameter of type `model`, and the form offers the models this user can use, grouped by family, with what each costs:
 
-- **You list no models.** The platform fills in the choices, so `choices`, `dynamic` and `default` are not allowed. An action has at most one `model` parameter.
+- **You list no models.** The platform fills in the choices, so `choices`, `dynamic` and `default` are not allowed. An action has at most one `model` parameter. When your handler is an Executa, platform models that cannot call tools are left out (host **1.1.0-beta.292** or later).
 - **It is always optional.** `"required": false` is mandatory: models are retired, and an automation must be able to go without one. When the user chooses nothing, the parameter is **not in `params`**; use the model your App would use anyway, and say in the action's `description` which one that is.
 - **What you receive is the full name of the model**, such as `openai/gpt-6-luna`. Pass it as the first hint of [`agent/session.run`](/developers/tools/executa-agent#agentsessionrun-params) — a full name selects exactly that model:
 
@@ -288,7 +288,7 @@ The Automations app has no private path. An App that starts actions of the user'
 
 | Method | Arguments | Result |
 |---|---|---|
-| `automations/catalog` | — | `{ apps: [{ app_id, name, logo_url, needs_agent, unsupported_agents, actions }] }` — the installed Apps with an `automations` section. A `model` parameter arrives as a fixed `choice`, so you only ever see `text` and `choice` |
+| `automations/catalog` | — | `{ apps: [{ app_id, name, logo_url, needs_agent, unsupported_agents, actions }] }` — the installed Apps with an `automations` section. A `model` parameter arrives as a fixed `choice`, so you only ever see `text` and `choice`. From host **1.1.0-beta.292** each of its choices also has `model`: `{ name, provider, vision, multiplier }`, what the `label` says taken apart, to group and align by. `provider` is set, and `multiplier` is `null`, for a model that uses the user's own API key. Show the `label` when `model` is missing |
 | `automations/options` | `app_id`, `action`, `param`, `agent_client_id` | `{ options }` |
 | `automations/start` | `app_id`, `action`, `params`, `run_id`, `automation`, `agent_client_id?`, `previous?` | `{ status: "started", open }`, `{ status: "skipped", reason }` or `{ status: "failed", code, message, retriable }` |
 | `automations/environment` | `agent_client_id` | The user's Agents, how long that Agent may be idle before it sleeps, and the user's credits |

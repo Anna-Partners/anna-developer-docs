@@ -4,7 +4,7 @@ description: "Let one user's copy of your App exchange opaque events with anothe
 section: apps
 slug: app-ui-peers
 order: 15
-updated: 2026-12-02
+updated: 2027-01-01
 estimated_minutes: 10
 category: "App UI"
 ---
@@ -23,7 +23,7 @@ Every other Host API works on the installing user's own data. `peers.*` is the o
 
 ## Declare the capability
 
-Invitations and events reach users outside the installing user's account, so `peers.*` is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
+Invitations and events reach users outside the installing user's account, so `peers.*` is one of the nine [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

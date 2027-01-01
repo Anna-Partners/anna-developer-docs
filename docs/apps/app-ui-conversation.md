@@ -4,7 +4,7 @@ description: "Give your App the user's long-lived conversations — memory, pers
 section: apps
 slug: app-ui-conversation
 order: 15
-updated: 2026-12-24
+updated: 2027-01-01
 estimated_minutes: 8
 category: "App UI"
 ---
@@ -27,7 +27,7 @@ If your App needs an agent to do a job and hand back a result, use `agent.sessio
 
 ## Declare the capability
 
-A conversation reaches the user's memory and their local tools, so `conversation.*` is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
+A conversation reaches the user's memory and their local tools, so `conversation.*` is one of the nine [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

@@ -5,8 +5,9 @@
 # are gone; the capability declarations are credentials / agent.tools /
 # storage.scopes (acl/capabilities.json closed vocabulary) plus the boolean
 # ui.host_api.share (>= 0.34.0), ui.host_api.conversation (>= 0.36.0),
-# ui.host_api.peers (>= 0.37.0), ui.host_api.terminal (>= 0.40.0) and
-# ui.host_api.preview (>= 0.41.0).
+# ui.host_api.peers (>= 0.37.0), ui.host_api.terminal (>= 0.40.0),
+# ui.host_api.preview (>= 0.41.0) and ui.host_api.automations (>= 0.42.0);
+# the top-level automations section is >= 0.42.0 too.
 manifest_fields:
   - schema
   - required_executas
@@ -14,6 +15,7 @@ manifest_fields:
   - storage
   - system_prompt_addendum
   - user_message_prefix_template
+  - automations
   - tags
   - ui
   - dev

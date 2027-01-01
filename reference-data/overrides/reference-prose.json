@@ -31,6 +31,15 @@
         ]
       },
       {
+        "name": "automations",
+        "desc": "What the user can have started in this App at a time they choose: `{ handler, actions: [{ name, title, description?, params }] }`. `handler` is a required Executa with a tool named `_automation`, or `\"conversation\"`. Guide: [Automations](/developers/apps/app-automations).",
+        "tags": [
+          {
+            "label": "object"
+          }
+        ]
+      },
+      {
         "name": "tags",
         "desc": "Discovery hints; surfaced in App Store search & filters.",
         "tags": [
@@ -928,7 +937,7 @@
       },
       {
         "name": "apps.launch",
-        "desc": "Open an installed app's window (optionally a named `view` with a `payload`). Emits `open_view`.",
+        "desc": "Open an installed app's window (optionally a named `view` with a `payload`). With `agent_client_id` the window works with that Agent of the user's instead of the default one. Emits `open_view`.",
         "tags": [
           {
             "label": "opens window"

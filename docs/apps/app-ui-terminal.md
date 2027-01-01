@@ -4,7 +4,7 @@ description: "Open real shell sessions on the user's own Agent — full-screen p
 section: apps
 slug: app-ui-terminal
 order: 15
-updated: 2026-12-29
+updated: 2027-01-01
 estimated_minutes: 12
 category: "App UI"
 ---
@@ -21,7 +21,7 @@ What you get:
 
 ## Declare the capability
 
-A terminal can do anything the user can do on that machine, so `terminal.*` is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
+A terminal can do anything the user can do on that machine, so `terminal.*` is one of the nine [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

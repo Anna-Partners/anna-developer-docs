@@ -4,7 +4,7 @@ description: "Declare `form_factors`, adapt your bundle for the Anna mobile laun
 section: apps
 slug: app-mobile
 order: 16
-updated: 2026-12-29
+updated: 2027-01-01
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -50,12 +50,39 @@ Apps that declare `"mobile"` are checked against every row of this table during 
 | Requirement | How it is verified |
 |---|---|
 | **Responsive layout usable at ≥ 320 px width** | DevTools iPhone SE (320×568) viewport walkthrough: no horizontal scrolling, no clipped controls, core flows completable |
-| **Safe-area handling** — pad with `env(safe-area-inset-*)` or the shell-injected `--anna-safe-area-*` CSS variables | Grep the bundle for either token + notch-device walkthrough (content must not sit under the status bar / home indicator). The variables are `0` on desktop, so applying them is always safe |
+| **Safe-area handling** — by default the host keeps your app clear of the status bar and the home indicator, and there is nothing to do. If you [fill the screen](#filling-the-screen), pad with the `--anna-safe-area-*` CSS variables | Notch-device walkthrough: no control may sit under the status bar or the home indicator |
 | **Touch targets ≥ 44×44 pt** | Spot-check the primary action buttons and list-row controls |
 | **No hover-only interactions** | Grep the bundle for `:hover`; every hover-revealed action needs a touch-reachable equivalent (visible button, long-press, or menu) |
 | **No dependence on multi-window / window-geometry host APIs** | The mobile shell is a single-window stack. `window.open_view` works (it pushes onto the stack), but layouts that assume side-by-side windows or call geometry methods (move/resize) must degrade gracefully — geometry calls are no-ops on mobile |
 | **Realtime voice sessions are foreground-only** — if you use [`anna.audio.session()`](/developers/apps/app-ui-audio-session), handle the shell's `host.app_state {state}` event (`active` / `inactive` / `background`, mirrored from React-Native `AppState`) and release push-to-talk / `end()` on anything but `active` | Grep the bundle for `host.app_state`; background the app mid-session on a device — WKWebView suspends `getUserMedia`, so a session that keeps running is a bug, not a feature |
 | **Do not override the shell-injected `viewport` meta** | Grep the bundle HTML for `<meta name="viewport"` — remove your own; the mobile shell injects the correct one |
+
+## Filling the screen
+
+The Anna mobile app shows your app without a title bar. Users go back with the system gesture (a swipe from the left edge on iOS), or tap the small bar at the top of the screen for a menu. Two things follow:
+
+- Do not rely on the host to show your window title on a phone. Show it yourself if it matters.
+- Keep horizontal drags away from the left edge of the screen. The back gesture takes them.
+
+By default your app is laid out between the status bar and the home indicator. To draw under both, ask for the whole screen when you connect (SDK **0.35.0** or later):
+
+```js
+const anna = await AnnaAppRuntime.connect({ viewportFit: "cover" });
+```
+
+The SDK then sets four variables on the root element and keeps them up to date. Pad with them:
+
+```css
+body {
+  padding: var(--anna-safe-area-top, 0px) var(--anna-safe-area-right, 0px)
+           var(--anna-safe-area-bottom, 0px) var(--anna-safe-area-left, 0px);
+}
+```
+
+- Always give the `0px` fallback. On the desktop, in `anna-app dev`, and on older hosts the option does nothing and the variables are not set.
+- Do not use `env(safe-area-inset-*)`. It is `0` inside the app's iframe.
+- Full-screen overlays (`position: fixed; inset: 0`) cover the whole screen. Pad their content with the same variables.
+- The status bar text follows the system's light or dark theme, so the background at the top of your app should too.
 
 ## Live updates on a phone
 
@@ -66,7 +93,11 @@ From host **1.1.0-beta.284**, the mobile shell keeps the same realtime connectio
 - **Windows the assistant opens appear on the phone**, on top of the stack. Windows the user opens on a computer do not.
 - **`entry_payload` and `runtime_state_synced` events are delivered**, as on the desktop. Subscribe with `anna.on(...)` if your view is `single_instance`.
 
-Still not available on a phone: [`anna.terminal`](/developers/apps/app-ui-terminal), which answers `not_supported`.
+[`anna.terminal`](/developers/apps/app-ui-terminal) works on a phone from host **1.1.0-beta.288**; earlier hosts answer `not_supported`.
+
+## The on-screen keyboard
+
+From host **1.1.0-beta.288**, your app's frame ends where the keyboard begins, on iOS as on Android, and `--anna-safe-area-bottom` is `0` while it is up. Lay your app out to the height of its frame (`height: 100%`) and what you keep at the bottom stays visible.
 
 ## Testing without a device
 

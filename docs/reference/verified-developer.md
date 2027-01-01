@@ -4,7 +4,7 @@ description: "What the Verified Developer flag unlocks, and how to activate it."
 section: reference
 slug: verified-developer
 order: 1
-updated: 2026-08-10
+updated: 2027-01-01
 estimated_minutes: 3
 ---
 
@@ -20,7 +20,7 @@ When `is_verified_developer = true`, the platform lets you call every developer-
 - `GET    /api/v1/developer/apps` — list your apps
 - `POST   /api/v1/developer/apps` — create a new app
 - `PATCH  /api/v1/developer/apps/{app_id}` — edit metadata
-- `POST   /api/v1/developer/apps/{app_id}/logo` — upload a square logo (≤2 MB, JPEG/PNG/WebP/GIF; auto-resized to 256×256 WebP)
+- `POST   /api/v1/developer/apps/{app_id}/logo` — upload a square logo (≤2 MB, JPEG/PNG/WebP/GIF; auto-resized to 512×512 WebP)
 - `GET    /api/v1/developer/apps/{app_id}/versions`, `POST .../versions`, `POST .../versions/{id}/publish`
 - `POST   /api/v1/developer/apps/{app_id}/submit-review`
 - `POST   /api/v1/developer/apps/{app_id}/archive`

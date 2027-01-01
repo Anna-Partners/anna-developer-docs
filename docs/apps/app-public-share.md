@@ -4,7 +4,7 @@ description: "Publish rendered static content to a long-lived, revocable public 
 section: apps
 slug: app-public-share
 order: 15
-updated: 2026-11-27
+updated: 2027-01-01
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -15,7 +15,7 @@ Typical use: a slide-deck App renders HTML slides, uploads them with `files.*`, 
 
 ## Declare the capability
 
-`share.*` publishes user content to the open internet, so it is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
+`share.*` publishes user content to the open internet, so it is one of the nine [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

@@ -4,7 +4,7 @@ description: "Show a web server running on localhost of the user's own Agent —
 section: apps
 slug: app-ui-preview
 order: 15
-updated: 2026-12-23
+updated: 2027-01-01
 estimated_minutes: 9
 category: "App UI"
 ---
@@ -22,7 +22,7 @@ What you get:
 
 ## Declare the capability
 
-A preview exposes whatever that port serves, so `preview.*` is one of the eight [capability declarations](/developers/apps/app-manifest#capability-declarations):
+A preview exposes whatever that port serves, so `preview.*` is one of the nine [capability declarations](/developers/apps/app-manifest#capability-declarations):
 
 ```jsonc
 {

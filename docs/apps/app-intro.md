@@ -4,7 +4,7 @@ description: "Apps bundle a curated set of Executas plus prompt instructions int
 section: apps
 slug: app-intro
 order: 1
-updated: 2026-04-29
+updated: 2027-01-01
 estimated_minutes: 4
 ---
 
@@ -241,7 +241,7 @@ Most of an Anna App is filled in via the [Developer Console](/developer); there 
 
 | Where | What you provide |
 |---|---|
-| **Listing tab** | `slug`, `name`, `category`, `tagline`, `description`, `logo` (uploaded; cropped to 256×256 WebP), optional `screenshots[]` (URLs), `homepage_url`, `support_url`, `privacy_url`, `cover_url` |
+| **Listing tab** | `slug`, `name`, `category`, `tagline`, `description`, `logo` (uploaded; cropped to 512×512 WebP), optional `screenshots[]` (URLs), `homepage_url`, `support_url`, `privacy_url`, `cover_url` |
 | **Versions tab** | A SemVer `version` string, a `changelog`, and a JSON **manifest** that declares `required_executas`, optional Executas, prompt directives, and (for `schema ≥ 2`) the `ui` section |
 | **Versions tab → Bundle** *(UI apps only)* | A static SPA bundle (HTML/JS/CSS/...) uploaded with `bundle/init` → per-file PUT → `bundle/finalize`. See [App UI Bundle Pipeline](/developers/apps/app-ui-bundle) |
 | **Versions tab → Submit for review** | Sends the newest cut version to admin review (pinned as the *review candidate*); re-submitting switches the candidate to a newer cut |

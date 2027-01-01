@@ -4,14 +4,14 @@ description: "RPC namespaces and methods your iframe can call on the host, with 
 section: apps
 slug: app-ui-host-api
 order: 14
-updated: 2026-12-25
+updated: 2027-01-01
 estimated_minutes: 6
 category: "App UI"
 ---
 
 Every call from your iframe goes through `postMessage → Host Bridge → POST /api/v1/anna-apps/runtime/rpc → anna_app_rpc_dispatcher.dispatch`. The dispatcher authenticates the call — `decode_window_token(t)` against the JWT bound to `(window_uuid, user_id, app_id, version_id)` (TTL 120s, audience `anna-app-window`) — then dispatches to the namespace handler.
 
-**There is no method-level ACL and no per-app user grant.** Every method below is available to an installed, enabled App; the user's CU quota is the only usage gate. The only manifest-driven checks are the eight [capability declarations](/developers/apps/app-manifest#capability-declarations): `credentials.*` for undeclared providers, `storage.*` / `files.*` for undeclared cross-app scopes, and `tools.invoke` for an Executa outside `required_executas` / `optional_executas` fail with `permission_denied`; `share.*`, `conversation.*`, `peers.*`, `terminal.*` and `preview.*` without their `ui.host_api.<name>: true` fail with `<name>_not_declared`. Any failure returns `{ ok: false, error: { code, message, details? } }`.
+**There is no method-level ACL and no per-app user grant.** Every method below is available to an installed, enabled App; the user's CU quota is the only usage gate. The only manifest-driven checks are the nine [capability declarations](/developers/apps/app-manifest#capability-declarations): `credentials.*` for undeclared providers, `storage.*` / `files.*` for undeclared cross-app scopes, and `tools.invoke` for an Executa outside `required_executas` / `optional_executas` fail with `permission_denied`; `share.*`, `conversation.*`, `peers.*`, `terminal.*` and `preview.*` without their `ui.host_api.<name>: true` fail with `<name>_not_declared`. (The ninth, `automations`, has no Host API: it gates the Executa's [`automations/*` reverse RPCs](/developers/apps/app-automations#starting-other-apps).) Any failure returns `{ ok: false, error: { code, message, details? } }`.
 
 ## RPC envelope
 
@@ -537,7 +537,7 @@ Publish rendered static files (finalized `files.*` objects in your app's own sco
 ## What gates a call
 
 1. **Installed and enabled.** The App must be installed by the user and not disabled (`is_enabled`); otherwise the window token is not minted in the first place. Quota exhaustion surfaces as the facade's quota error, not as a permission error.
-2. **The eight declarations**, enforced from the manifest projected onto the window's bound version row: `credentials.*` provider ∈ `ui.host_api.credentials`; `share.*` requires `ui.host_api.share: true` (fails with `share_not_declared`); `conversation.*` requires `ui.host_api.conversation: true` (fails with `conversation_not_declared`); `peers.*` requires `ui.host_api.peers: true` (fails with `peers_not_declared`); `terminal.*` requires `ui.host_api.terminal: true` (fails with `terminal_not_declared`); `preview.*` requires `ui.host_api.preview: true` (fails with `preview_not_declared`); `storage.*` / `files.*` cross-app scope ∈ `storage.scopes`; `tools.*` `tool_id` ∈ `required_executas` ∪ `optional_executas` (and that Executa installed and enabled). Each other failure is `permission_denied`.
+2. **The declarations**, enforced from the manifest projected onto the window's bound version row: `credentials.*` provider ∈ `ui.host_api.credentials`; `share.*` requires `ui.host_api.share: true` (fails with `share_not_declared`); `conversation.*` requires `ui.host_api.conversation: true` (fails with `conversation_not_declared`); `peers.*` requires `ui.host_api.peers: true` (fails with `peers_not_declared`); `terminal.*` requires `ui.host_api.terminal: true` (fails with `terminal_not_declared`); `preview.*` requires `ui.host_api.preview: true` (fails with `preview_not_declared`); `storage.*` / `files.*` cross-app scope ∈ `storage.scopes`; `tools.*` `tool_id` ∈ `required_executas` ∪ `optional_executas` (and that Executa installed and enabled). Each other failure is `permission_denied`.
 
 For **working-draft installs** (`0.0.0-draft`) the manifest is re-projected on every `anna-app apps push`, so a newly declared provider / scope / executa takes effect immediately for already-open draft windows — no reinstall needed (a newly added `required_executas` entry still needs the Executa installed, which `apps install` does).
 

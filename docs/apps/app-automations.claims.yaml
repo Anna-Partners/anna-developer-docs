@@ -1,0 +1,9 @@
+# Machine-checkable claims for docs/apps/app-automations.md.
+# The automations section and ui.host_api.automations need
+# @anna-ai/app-schema >= 0.42.0. automations/* are reverse RPCs of an Executa,
+# not dispatcher methods, so they are not listed here.
+manifest_fields:
+  - automations
+  - required_executas
+ui_manifest_fields:
+  - host_api

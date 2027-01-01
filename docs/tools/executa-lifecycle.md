@@ -4,7 +4,7 @@ description: "How the Agent spawns, initializes, calls, and shuts down an Execut
 section: tools
 slug: executa-lifecycle
 order: 6
-updated: 2026-12-16
+updated: 2027-01-01
 estimated_minutes: 7
 verified_runtime: "1.1.0-beta.135"
 ---
@@ -26,7 +26,7 @@ Every Executa plugin runs as a **single, long-running process** that the Matrix 
 > [!IMPORTANT]
 > If your plugin terminates after one response, the Agent UI marks it **Stopped** even though `describe` returned a valid manifest, and every subsequent call pays a fresh cold-start. See [Common Pitfalls #1](/developers/tools/executa-pitfalls#1-plugin-process-exits-after-one-request).
 
-The Agent also restarts the plugin with exponential backoff on unexpected exit (max **3 attempts**, base delay **1 s**).
+The Agent also restarts the plugin with exponential backoff on unexpected exit (max **3 attempts**, base delay **1 s**). A plugin that works when nobody calls it should ask for more than that: see [Resident plugins](#resident-plugins).
 
 ## v2 capability handshake
 
@@ -158,6 +158,24 @@ async def long_running_work():
 - **The process restarts** (Agent upgrade, crash). In-memory state is gone — persist what you need.
 
 When background credentials are unavailable, a reverse RPC outside an invoke fails with its family's `*_NOT_GRANTED` code. Agents that predate background execution answer the same way, so code written for it degrades cleanly.
+
+### Resident plugins
+
+A plugin whose process has died is started again by the next call to it. That is too late for one that works on its own — keeps time, watches a folder. Such a plugin says so in its answer to `initialize`:
+
+```json
+{
+  "protocolVersion": "2.0",
+  "server_info": { "name": "my-tool", "version": "0.1.0" },
+  "capabilities": { "resident": true }
+}
+```
+
+From Agent **1.1.0-beta.74**, the Agent looks every 15 seconds and starts the process again when it is gone. When it will not start, the next attempt comes after 30 seconds, then after twice as long each time, up to 10 minutes. An earlier Agent ignores the capability.
+
+- It starts your plugin again; what was in memory is gone. Write down what you are doing before you do it, so that the new process can go on.
+- It does not keep a Cloud Agent awake. The process is frozen with the machine, and the clock has moved on when it wakes up: compare times, do not count sleeps.
+- While your plugin is being updated, the old process and the new one can both be running for a moment. Whatever they both start needs a name of its own that the receiver recognizes, such as the `run_id` of an [automation](/developers/apps/app-automations).
 
 ### Backend-owned tasks
 

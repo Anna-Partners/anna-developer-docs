@@ -4,7 +4,7 @@ description: "The store-facing metadata you fill in on the Listing tab of the De
 section: apps
 slug: app-listing
 order: 6
-updated: 2026-12-27
+updated: 2027-01-01
 estimated_minutes: 4
 category: "Distribution & Lifecycle"
 ---
@@ -41,7 +41,8 @@ The recommended way to set a logo is the **Upload logo** button, which calls `PO
 
 - Accepts `image/jpeg`, `image/png`, `image/webp`, `image/gif`.
 - Max **2 MB** raw upload.
-- Server-side: EXIF-rotated, centre-cropped to a square, resized to **256×256**, encoded as **WebP** (quality 88).
+- Server-side: EXIF-rotated, centre-cropped to a square, resized to **512×512**, encoded as **WebP** (quality 88).
+- SVG is also accepted and stored as is. The mobile app draws SVG without filters, so an icon that uses `<filter>` (for example a drop shadow) looks flat on phones — upload a PNG of at least 512×512 instead.
 - Uploaded to the platform R2 CDN; the returned `logo_url` is written back to the app and the form field.
 - Requires R2 to be configured server-side; otherwise the endpoint returns 503.
 

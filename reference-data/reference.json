@@ -2153,6 +2153,15 @@
           ]
         },
         {
+          "name": "automations",
+          "desc": "What the user can have started in this App at a time they choose: `{ handler, actions: [{ name, title, description?, params }] }`. `handler` is a required Executa with a tool named `_automation`, or `\"conversation\"`. Guide: [Automations](/developers/apps/app-automations).",
+          "tags": [
+            {
+              "label": "object"
+            }
+          ]
+        },
+        {
           "name": "tags",
           "desc": "Discovery hints; surfaced in App Store search & filters.",
           "tags": [
@@ -2442,6 +2451,15 @@
         {
           "name": "ui.host_api.preview",
           "desc": "`true` to let the bundle show web servers running on `localhost` of the user's Agent with `preview.*` — in an iframe or a new tab, to that user only. The host adds the preview addresses to the bundle's `frame-src`. Undeclared → `preview_not_declared`. Store summary: *Opens local web servers on your Agent in the browser*. Guide: [Port preview](/developers/apps/app-ui-preview).",
+          "tags": [
+            {
+              "label": "bool"
+            }
+          ]
+        },
+        {
+          "name": "ui.host_api.automations",
+          "desc": "`true` to let the App's Executas start the actions declared by the user's other Apps, through the `automations/*` reverse RPCs. Undeclared → JSON-RPC error `-32091`. To let your own App be started, use the top-level `automations` section. Guide: [Automations](/developers/apps/app-automations).",
           "tags": [
             {
               "label": "bool"
@@ -3866,7 +3884,7 @@
         },
         {
           "name": "apps.launch",
-          "desc": "Open an installed app's window (optionally a named `view` with a `payload`). Emits `open_view`.",
+          "desc": "Open an installed app's window (optionally a named `view` with a `payload`). With `agent_client_id` the window works with that Agent of the user's instead of the default one. Emits `open_view`.",
           "tags": [
             {
               "label": "opens window"

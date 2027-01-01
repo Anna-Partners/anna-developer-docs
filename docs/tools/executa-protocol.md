@@ -4,7 +4,7 @@ description: "JSON-RPC 2.0 over stdio — the wire format an Executa plugin must
 section: tools
 slug: executa-protocol
 order: 5
-updated: 2026-09-24
+updated: 2027-01-01
 estimated_minutes: 9
 ---
 
@@ -111,7 +111,7 @@ Called once after the runtime spawns the plugin.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `name` | string | yes | Unique within the plugin |
+| `name` | string | yes | Unique within the plugin. A name that begins with an underscore is **not given to the model**: only your App's window (`tools.invoke`) and the platform call it. Use it for a page's private interface. Host 1.1.0-beta.290 or later; an earlier host shows such a tool to the model like any other |
 | `description` | string | yes | Prompt the LLM uses to choose this tool |
 | `parameters` | list | no | Empty list = no arguments |
 | `timeout` | integer | no | Per-tool execute timeout in seconds (default 60) |

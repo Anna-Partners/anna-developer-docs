@@ -4,7 +4,7 @@ description: "Publish rendered static content to a long-lived, revocable public 
 section: apps
 slug: app-public-share
 order: 15
-updated: 2027-01-01
+updated: 2027-01-02
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -60,6 +60,10 @@ The public URL is a two-layer page on a dedicated share domain:
 - a **platform shell** with the document title, a UGC notice naming your App, a report button and an *Open in Anna* link back to your App's store page (`?from_share=<pub_id>`) — your growth loop;
 - your snapshot inside a **sandboxed iframe** (opaque origin, `connect-src 'none'`): scripts run, but cannot reach cookies, storage or the network. Append `?embed=1` to the share URL for a chrome-less variant suitable for embedding in third-party sites.
 
+Your page can load every file in its snapshot by relative URL: images, audio, video, stylesheets, scripts, ES modules and fonts. This needs host **1.1.0-beta.295** or later; on earlier hosts the browser blocks those files and only content inlined in the HTML works. Links that are already published do not need to be republished. `fetch()` stays blocked, so put data the page needs in the HTML or in a script file.
+
+Files in a snapshot are public: any site that has the URL can load or read them. Do not publish anything you would not hand to everyone who has the link.
+
 Content is never indexed (`noindex`); the OG tags make links unfurl nicely in chat apps.
 
 ## Republish, update, revoke
@@ -99,7 +103,7 @@ Published pages carry a report button. Repeated reports hide a publication pendi
 
 ## Local development
 
-`anna-app dev` (CLI ≥ 0.1.68) ships an in-memory `share.*` stub: `publish` snapshots your objects (requires `--storage aps` with a real account — the same mode you needed to write them) and serves the result from the harness origin at `/s/<pub_id>/…`, so the returned URL opens in your browser just like production. Publications do not survive a harness restart.
+`anna-app dev` (CLI ≥ 0.1.68) ships an in-memory `share.*` stub: `publish` snapshots your objects (requires `--storage aps` with a real account — the same mode you needed to write them) and serves the result from the harness origin at `/s/<pub_id>/…`, so the returned URL opens in your browser just like production. Fonts and ES modules in a snapshot load locally from CLI **0.1.81**. Publications do not survive a harness restart.
 
 ## Error codes
 

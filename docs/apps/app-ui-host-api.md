@@ -4,7 +4,7 @@ description: "RPC namespaces and methods your iframe can call on the host, with 
 section: apps
 slug: app-ui-host-api
 order: 14
-updated: 2027-01-01
+updated: 2027-01-02
 estimated_minutes: 6
 category: "App UI"
 ---
@@ -279,6 +279,14 @@ for (const job of jobs) {
 - Need more? Post on the forum with your app id and workload shape.
 - Result cap: 256 KB. Bigger payloads must go through `host/uploadFile`
   and return a reference (`result_too_large` otherwise).
+- `invokeAsync` rejects with `agent_unavailable` when the host could not hand
+  the job to the Agent. If a job was already created, it is recorded as `failed`
+  and `details.job_id` names it; submit it again. With `details.reason:
+  "no_ack"` the Agent did not confirm the command in time, and in rare cases it
+  did receive it, so make a tool with side effects safe to run twice. From host
+  **1.1.0-beta.293** you get the same error when the host cannot record the
+  job's progress and result; the tool has not run. Earlier hosts ran it and left
+  the job `queued` until its deadline.
 - A job that fails with `executa_not_deployed` found no plugin on the Agent —
   its files were deleted, for example. The host repairs the deployment but does
   **not** run the job again, because it cannot know whether the job had side
@@ -549,7 +557,7 @@ For **working-draft installs** (`0.0.0-draft`) the manifest is re-projected on e
 | `permission_denied` | `credentials` provider not in `ui.host_api.credentials`; storage scope not in `storage.scopes`; `tools.*` `tool_id` not in `required_executas` / `optional_executas` |
 | `invalid_arg` | Pydantic validation failure on `args` |
 | `not_found` | window closed; storage key missing |
-| `agent_unavailable` | `tools.invoke` could not route to [the window's Agent](/developers/apps/app-ui-sdk#the-windows-agent) (no NATS listener). It is never routed to another Agent |
+| `agent_unavailable` | `tools.invoke` could not route to [the window's Agent](/developers/apps/app-ui-sdk#the-windows-agent) (no NATS listener). It is never routed to another Agent. `tools.invokeAsync` also returns it when the job could not be dispatched; see [Async tool jobs](#async-tool-jobs-invokeasync) |
 | `executa_error` | Executa returned a non-zero error |
 | `tool_timeout` | `tools.invoke` exceeded the per-call `timeoutMs` (clamped by `InvokeTimeoutPolicy`); host emitted a best-effort cancel on `matrix.cancel.{client_id}` |
 | `subcall_timeout` | A reverse-RPC subcall (storage / image / upload) timed out while the outer `tools.invoke` was still alive; `details.subcall` names the channel |

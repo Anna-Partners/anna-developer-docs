@@ -4,8 +4,8 @@ description: "Generate video and music (async jobs), synthesize speech and trans
 section: apps
 slug: app-ui-media
 order: 16
-updated: 2026-12-27
-estimated_minutes: 10
+updated: 2027-01-02
+estimated_minutes: 13
 category: "App UI"
 ---
 
@@ -15,7 +15,7 @@ Four Host API namespaces let an App bundle use the platform's media stack
 | Namespace | Methods | Shape | Billing (request type) |
 |---|---|---|---|
 | `anna.video.*` | `generate`, `getJob`, `cancelJob`, `listJobs` (+ SDK sugar `generateAwait`) | **async job** — returns a `vjob_…` id, progress via `media_job` SSE events | `APP_VIDEO_GEN` — CU **pre-charged** on submit, settled / refunded at the terminal state |
-| `anna.music.*` | `generate`, `getJob`, `cancelJob`, `listJobs` (+ `generateAwait`) | **async job** — returns a `mjob_…` id, same `media_job` events; `idempotencyKey` replay within 24 h | `APP_MUSIC_GEN` — pre-charged per song / per second / per started minute (model's billing unit), settled / refunded |
+| `anna.music.*` | `generate`, `edit`, `getJob`, `cancelJob`, `listJobs` (+ `generateAwait`, `editAwait`) | **async job** — returns a `mjob_…` id, same `media_job` events; `idempotencyKey` replay within 24 h | `APP_MUSIC_GEN` — pre-charged per song / per second / per started minute (model's billing unit), settled / refunded |
 | `anna.audio.*` | `speak` (TTS), `transcribe` (STT) | **synchronous** (HTTP timeout 120 s) | `APP_TTS` per character · `APP_STT` per audio second |
 | `anna.audio.session()` | realtime voice session (`sendAudio` / `setContext` / `say` / events) — see [App UI Audio Session](/developers/apps/app-ui-audio-session) | **streaming** over a host-bridge-relayed WebSocket; not an RPC | `APP_STT` on the usage the recognition model reports ([details](/developers/apps/app-ui-audio-session#cost-model-only-what-you-send-is-billed)) · `APP_TTS` per character |
 | `anna.llm.catalog` | capability discovery | synchronous | free |
@@ -186,6 +186,87 @@ counterparts exactly (reload recovery via `listJobs({state:'running'})`,
 video job lists are separate — `music.listJobs` never returns `vjob_…` ids.
 Catalogue entries may carry a `licenseNote`; surface it before commercial use.
 
+## Music: edit existing audio
+
+`music.edit` starts from a recording you already have. It submits the same kind
+of job as `music.generate`: same `mjob_…` ids, events, idempotency and refunds.
+Requires host ≥ 1.1.0-beta.296 (dispatcher 0.44.0); `editAwait` needs
+`@anna-ai/app-runtime` ≥ 0.36.0. An older host rejects the call with
+`unknown_method` and charges nothing.
+
+> [!NOTE]
+> **Editing is being rolled out.** It works only once a model with
+> `capabilities.edit` appears in your catalogue. Until then every call fails
+> with `MUSIC_FEATURE_UNSUPPORTED` and charges nothing, so check the catalogue
+> before you show the feature.
+
+| `operation` | What it does | Extra fields | Use from the result |
+|---|---|---|---|
+| `replace` | regenerates a time range, guided by the audio around it | `startSec`, `endSec`, `strength?` | only `startSec`–`endSec`; same length as the source |
+| `extend` | adds audio before or after | `beforeSec?`, `afterSec?` (at least one) | the new head or tail; the source starts at `beforeSec` |
+| `cover` | makes a new take that follows the source | `strength?` | everything |
+
+Every operation takes `audioUrl`, `prompt` (the style) and **either** `lyrics`
+**or** `instrumental: true`. `seed`, `model`, `clientTag` and `idempotencyKey`
+are optional. A field that does not belong to the operation is rejected, and
+so is an unknown one. All checks run before anything is charged, and
+`error.data.field` names the field to fix.
+
+**Find a model.** Only some models can edit. The limits are in the catalogue:
+
+```js
+const { models } = await anna.llm.catalog({ serviceType: 'music_gen' });
+const editor = models.find((m) => m.capabilities.edit?.operations.replace);
+// capabilities.edit → { source: { formats: ['wav'], maxSec: 240, maxBytes: 50331648 },
+//                       operations: { replace: { minSec: 3, maxSec: 90, strength: true }, cover: {…} } }
+if (!editor) hideEditButton();
+```
+
+**Source audio.** `audioUrl` must be a file in platform storage: a PCM WAV,
+16- or 24-bit, mono or stereo, 16–96 kHz. MP3 is not accepted, because encoder
+delay would shift your selection. Up to 20 MiB, use
+[`upload.negotiate` / `upload.confirm`](/developers/reference/host-api-upload)
+and pass `download_url`. For larger files use `files.upload_init`,
+`files.upload_finalize` and `files.download_url`.
+
+### Fix one sung line
+
+```js
+// wav: a Blob with about 30 s of the isolated vocal around the line
+const { r2_key, put_url, headers } = await anna.upload.negotiate({
+  filename: 'context.wav', mime_type: 'audio/wav',
+});
+await fetch(put_url, { method: 'PUT', headers, body: wav });
+const { download_url } = await anna.upload.confirm({ r2_key });
+
+const job = await anna.music.editAwait({
+  operation: 'replace',
+  audioUrl: download_url,
+  startSec: 6.2, endSec: 10.4,           // relative to context.wav
+  prompt: 'solo female vocal, a cappella, soft pop',
+  lyrics: 'corrected line',
+  model: editor.modelName,
+  idempotencyKey: editId,
+});
+const take = await (await fetch(job.result.url)).arrayBuffer();   // decode, then cut 6.2–10.4 s
+```
+
+- **Keep your own samples outside the range.** The model may change audio
+  outside the selection. Cut `startSec`–`endSec` from the result, fade both ends
+  for about 10 ms, and put it on a new track so the user can compare.
+- **Ranges shorter than `minSec` are rejected.** For a single word, ask the user
+  to widen the selection to a phrase. The host never widens it for you.
+- **You pay for the whole output file, not the selection.** Send only the
+  context you need. The charge is the per-second price times the output length,
+  rounded up to a whole second.
+- **Send an isolated vocal when you want a vocal back.** A vocals-only result is
+  not guaranteed.
+- **Save the result within 7 days.**
+
+> [!IMPORTANT]
+> Before you upload, have the user confirm that they have the right to modify
+> the recording and the voice in it.
+
 ## Image: async jobs & re-signing
 
 `anna.image.generate` / `anna.image.edit` stay **synchronous and unchanged** —
@@ -341,10 +422,10 @@ errors, `allowed`.
 | `-32126` | `VIDEO_JOB_NOT_CANCELLABLE` | job already terminal |
 | `-32128` | `VIDEO_CONTENT_REJECTED` | moderation rejected prompt/image — not billed |
 | `-32161` | `MUSIC_PROVIDER_ERROR` | music provider submit/render failure — hold refunded, retryable |
-| `-32162` | `MUSIC_INVALID_REQUEST` | malformed music field (prompt too short/long, non-integer `durationSec`, unknown `options` key, bad `idempotencyKey` / `referenceImageUrl`) — `data.allowed` echoes the model's space |
+| `-32162` | `MUSIC_INVALID_REQUEST` | malformed music field (prompt too short/long, non-integer `durationSec`, unknown `options` key, bad `idempotencyKey` / `referenceImageUrl`) — `data.allowed` echoes the model's space; for `music.edit`, `data.field` names the field to fix |
 | `-32163` | `MUSIC_MODEL_UNAVAILABLE` | no routable text-to-music model / unknown hint |
 | `-32164` | `MUSIC_JOB_NOT_FOUND` | unknown, foreign or `vjob_…` `jobId` |
-| `-32165` | `MUSIC_FEATURE_UNSUPPORTED` | resolved model cannot deliver a requested feature — `data.{feature, model, alternatives}`; never downgraded silently |
+| `-32165` | `MUSIC_FEATURE_UNSUPPORTED` | resolved model cannot deliver a requested feature — `data.{feature, model, alternatives}`; never downgraded silently. `feature: 'audioEdit'`: the model does not support this `music.edit` operation, or source audio was sent to `music.generate` |
 | `-32166` | `MUSIC_LYRICS_TOO_LONG` | over `lyricsMaxChars` (`data.{maxChars, actualChars}`) |
 | `-32167` | `MUSIC_JOB_NOT_CANCELLABLE` | music job already terminal |
 | `-32168` | `MUSIC_CONTENT_REJECTED` | provider safety system rejected prompt / lyrics / image — not billed |
@@ -367,7 +448,7 @@ errors, `allowed`.
 | `-32149` | `AUDIO_OPTION_INVALID` | a `params` value violates the model's `options` schema (`data.{key, reason, allowed}`) |
 
 Executa plugins get the same capabilities through reverse RPC
-(`video/generate`, `video/get_job`, `video/cancel_job`, `music/generate`, `music/get_job`,
+(`video/generate`, `video/get_job`, `video/cancel_job`, `music/generate`, `music/edit`, `music/get_job`,
 `music/cancel_job`, `audio/speak`, `audio/transcribe`) using the `media_token` minted on every invoke —
 see [Executa media](/developers/tools/executa-media). The image job surface
 (`image/generate_async`, `image/edit_async`, `image/get_job`, `image/cancel_job`,
@@ -392,6 +473,7 @@ own code:
 |---|---|---|
 | `video.*`, `audio.*`, `llm.catalog` | ≥ 0.1.58 | ≥ 0.26.0 |
 | `music.*`, `image.generateAsync` / `editAsync` / `getJob` / `cancelJob` / `listJobs` / `resign` | ≥ **0.1.60** (`anna-app-runtime-local` ≥ 0.2.0a30) | ≥ 0.29.0 |
+| `music.edit` | ≥ 0.1.82 (`anna-app-runtime-local` ≥ 0.2.0a49) | ≥ 0.44.0 |
 
 See [Local Dev with --llm](/developers/apps/local-dev-llm) for PAT setup and
 fixture format.

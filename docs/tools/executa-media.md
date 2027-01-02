@@ -4,7 +4,7 @@ description: "Ask the host to generate short videos and music (async jobs), synt
 section: tools
 slug: executa-media
 order: 13
-updated: 2026-11-27
+updated: 2027-01-02
 estimated_minutes: 12
 ---
 
@@ -22,7 +22,7 @@ End-to-end media generation requires **v2 negotiation**: the host sends `initial
 There is no manifest declaration and no user toggle: the host mints a `media_token` on **every** invoke of every installed, enabled Executa. `VIDEO_NOT_GRANTED (-32120)` / `MUSIC_NOT_GRANTED (-32160)` / `AUDIO_NOT_GRANTED (-32140)` in production mean the Executa is not installed or the user disabled it. There are **no per-feature rate caps and no per-invoke budgets** beyond that — the user's CU quota pool is the only user-level gate. Video and music jobs are pre-charged in CU before submission.
 
 > [!NOTE]
-> `audio/transcribe` requires host **matrix ≥ 2026-10-12** (`METHOD_AUDIO_TRANSCRIBE`); `music/*` requires **matrix ≥ 2026-10-19 / nexus dispatcher 0.28.0** (`METHOD_MUSIC_GENERATE`). On an older host the SDK call fails with `method_not_found`, which the SDKs surface as `AUDIO_NOT_GRANTED` / `MUSIC_NOT_GRANTED` — treat it as "feature unavailable".
+> `audio/transcribe` requires host **matrix ≥ 2026-10-12** (`METHOD_AUDIO_TRANSCRIBE`); `music/*` requires **matrix ≥ 2026-10-19 / nexus dispatcher 0.28.0** (`METHOD_MUSIC_GENERATE`); `music/edit` requires **matrix ≥ 1.1.0-beta.76 / nexus ≥ 1.1.0-beta.296**. On an older host the SDK call fails with `method_not_found`, which the SDKs surface as `AUDIO_NOT_GRANTED` / `MUSIC_NOT_GRANTED` — treat it as "feature unavailable".
 
 > [!TIP]
 > **Local development:** a bundled Executa can call every method on this page under a signed-in `anna-app dev` (CLI ≥ 0.1.68); it reaches the real platform service and is billed to your dev App. With `--mock-llm` each method answers from a fixture line or `not_implemented`. See [Executa reverse RPC under `anna-app dev`](/developers/apps/local-dev#executa-reverse-rpc-under-anna-app-dev).
@@ -151,6 +151,34 @@ The host responds with the queued job (`mjob_…` ids; `idempotentReplay: true` 
   }
 }
 ```
+
+### `music/edit`
+
+Edits a recording you already have and returns the same kind of job as `music/generate`. `operation` is `replace` (regenerate `startSec`–`endSec`), `extend` (add `beforeSec` / `afterSec`) or `cover`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "mus-4",
+  "method": "music/edit",
+  "params": {
+    "operation": "replace",
+    "audioUrl": "https://…/context.wav?X-Amz-Signature=…",
+    "startSec": 6.2,
+    "endSec": 10.4,
+    "prompt": "solo female vocal, a cappella, soft pop",
+    "lyrics": "corrected line",
+    "idempotencyKey": "edit-42"
+  }
+}
+```
+
+`audioUrl` must be a PCM WAV in platform storage: use `download_url` from [`host/uploadFile`](/developers/tools/executa-host-upload) or `files/download_url` from [storage](/developers/tools/executa-storage). Fields, limits, pricing and how to use the result are the same as on the App surface: see [Music: edit existing audio](/developers/apps/app-ui-media#music-edit-existing-audio). Unknown fields and fields that do not belong to the operation are rejected with `MUSIC_INVALID_REQUEST (-32162)`; `error.data.field` names the field.
+
+The SDKs wrap it as `music_edit` / `music_edit_await` (Python), `musicEdit` / `musicEditAwait` (Node.js) and `MusicEdit` / `MusicEditAwait` (Go).
+
+> [!IMPORTANT]
+> A job your plugin submits is **not visible** to the App page through `anna.music.getJob`. Wait for the result in the plugin, then save the audio to storage for the page.
 
 ### `music/get_job` · `music/cancel_job`
 

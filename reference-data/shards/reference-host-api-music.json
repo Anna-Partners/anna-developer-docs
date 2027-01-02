@@ -168,6 +168,175 @@
       ]
     },
     {
+      "slug": "music-edit",
+      "name": "music.edit",
+      "kind": "Host API method · iframe surface",
+      "group": "Music",
+      "since": "Introduced anna-app-runtime v0.36.0 / dispatcher 0.44.0 / schema 0.44.0 (2027-01-02); host ≥ 1.1.0-beta.296",
+      "direction": "Bundle (iframe) → Host RPC → app_media_facade.music_edit → source audio copied to R2 → quota hold → anna_media_jobs INSERT → fal queue (webhook + poller) → R2",
+      "summary": "Submit an asynchronous job that edits existing audio: regenerate a time range (`replace`), add audio before or after (`extend`) or make a new take that follows the source (`cover`). Returns the same job as `music.generate`; track it with `music.getJob` / `cancelJob` / `listJobs`. Every check runs before the charge. Most apps should use `anna.music.editAwait()`.",
+      "wire": {
+        "json_rpc_method": "music.edit",
+        "auth": "Handled by the host page — the bundle never sees the token. Transport (`POST /api/v1/anna-apps/runtime/rpc`, `X-Anna-App-Token`, envelope wrapping) is described once in the section overview; the equivalent HTTP endpoints under `/api/v1/copilot/app/...` accept an `app_session_token`.",
+        "streaming": false,
+        "http_equivalent": "POST /api/v1/copilot/app/music/edit"
+      },
+      "signature": "anna.music.edit(args: {operation: 'replace'|'extend'|'cover', audioUrl: string, prompt: string, lyrics?: string, instrumental?: boolean, startSec?: number, endSec?: number, beforeSec?: number, afterSec?: number, strength?: number, seed?: number, model?: string, clientTag?: string, idempotencyKey?: string}, opts?: {timeoutMs?: number}) => Promise<{jobId: string, kind: 'music', state: 'queued', estimatedCostCU: number, deadlineAt: string, idempotentReplay: boolean}>\n\nanna.music.editAwait(args, {onProgress?, signal?, timeoutMs?}) => Promise<JobView & {result: {url, …}}>",
+      "params": [
+        {
+          "name": "operation",
+          "type": "'replace' | 'extend' | 'cover'",
+          "required": true,
+          "default": null,
+          "summary": "What to do with the source audio.",
+          "notes": []
+        },
+        {
+          "name": "audioUrl",
+          "type": "string",
+          "required": true,
+          "default": null,
+          "summary": "Signed URL of a PCM WAV in platform storage (`upload.confirm` → `download_url`, or `files.download_url`): 16/24-bit, mono or stereo, 16–96 kHz, ≤48 MiB, ≤240 s. Other hosts and formats → `MUSIC_INVALID_REQUEST {field:'audioUrl'}`.",
+          "notes": []
+        },
+        {
+          "name": "prompt",
+          "type": "string",
+          "required": true,
+          "default": null,
+          "summary": "Style description, up to the model's `promptMaxChars`.",
+          "notes": []
+        },
+        {
+          "name": "lyrics",
+          "type": "string",
+          "required": false,
+          "default": null,
+          "summary": "Lyrics for the new audio, up to `lyricsMaxChars`. Pass exactly one of `lyrics` and `instrumental: true`.",
+          "notes": []
+        },
+        {
+          "name": "instrumental",
+          "type": "boolean",
+          "required": false,
+          "default": "false",
+          "summary": "`true` for no vocals. Pass exactly one of `lyrics` and `instrumental: true`.",
+          "notes": []
+        },
+        {
+          "name": "startSec / endSec",
+          "type": "number",
+          "required": false,
+          "default": null,
+          "summary": "`replace` only, and required there. Relative to the start of `audioUrl`. The length must be within the model's `minSec`–`maxSec` (ACE-Step 1.5: 3–90).",
+          "notes": []
+        },
+        {
+          "name": "beforeSec / afterSec",
+          "type": "number",
+          "required": false,
+          "default": "0",
+          "summary": "`extend` only; at least one must be > 0. Limits: `maxBeforeSec` / `maxAfterSec` (ACE-Step: 107 each) and 240 s in total.",
+          "notes": []
+        },
+        {
+          "name": "strength",
+          "type": "number",
+          "required": false,
+          "default": "model default",
+          "summary": "`replace` and `cover` only, 0–1.",
+          "notes": []
+        },
+        {
+          "name": "seed",
+          "type": "integer",
+          "required": false,
+          "default": null,
+          "summary": "0–2147483647. Omitted → random.",
+          "notes": []
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "required": false,
+          "default": null,
+          "summary": "Exact `modelName`. Omitted → the user's preferred music model if it supports the operation, otherwise the first one that does.",
+          "notes": []
+        },
+        {
+          "name": "clientTag",
+          "type": "string",
+          "required": false,
+          "default": null,
+          "summary": "Free-form correlation tag (≤120 chars) echoed in `getJob` / `listJobs`; filter `listJobs` by it.",
+          "notes": []
+        },
+        {
+          "name": "idempotencyKey",
+          "type": "string",
+          "required": false,
+          "default": null,
+          "summary": "≤64 chars `[A-Za-z0-9_\\-:.]`. The same key within **24 h** (same user + App) returns the existing job with `idempotentReplay:true` and **no new charge**.",
+          "notes": []
+        }
+      ],
+      "returns": {
+        "type": "{ jobId: string, kind: 'music', state: 'queued', estimatedCostCU: number, deadlineAt: string, idempotentReplay: boolean }",
+        "desc": "Same as `music.generate`. In `getJob`, `request` echoes `operation`, the time fields, `strength`, `prompt`, `lyrics`, `instrumental` and `model`, but not the source URL."
+      },
+      "errors": [
+        {
+          "name": "APP_NOT_GRANTED",
+          "code": -32001,
+          "desc": "App not installed, disabled by the user, or no active subscription.",
+          "retryable": false
+        },
+        {
+          "name": "APP_QUOTA_EXCEEDED",
+          "code": -32015,
+          "desc": "CU pre-charge failed — the user's plan quota is exhausted (HTTP 429 on the HTTP surface).",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_INVALID_REQUEST",
+          "code": -32162,
+          "desc": "A field is missing, unknown, outside the limits, or does not belong to the operation; or the source audio is not acceptable. `data.field` names the field, `data.allowed` carries the limits. Not charged.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_FEATURE_UNSUPPORTED",
+          "code": -32165,
+          "desc": "The named `model`, or every model in the catalogue, does not support this operation. `data = {feature:'audioEdit', operation, model, alternatives}`. Not charged.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_MODEL_UNAVAILABLE",
+          "code": -32163,
+          "desc": "The `model` hint does not exist.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_PROVIDER_ERROR",
+          "code": -32161,
+          "desc": "Storage was unavailable (nothing charged) or the provider refused the job (hold refunded).",
+          "retryable": true
+        }
+      ],
+      "billing": {
+        "request_type": "APP_MUSIC_GEN",
+        "model": "pre-charge on submit → settle on `succeeded` → full refund on `failed` / cancelled-while-queued; an idempotent replay is never charged twice",
+        "pricing": "`cuPerSecond` × output length, rounded up to a whole second. Output length = the source length (`replace`, `cover`), or the source plus `beforeSec` and `afterSec` (`extend`). The whole file is billed, not the selection."
+      },
+      "example": "const { models } = await anna.llm.catalog({ serviceType: 'music_gen' });\nconst editor = models.find(m => m.capabilities.edit?.operations.replace);\n\nconst job = await anna.music.editAwait({\n  operation: 'replace',\n  audioUrl,                          // upload.confirm → download_url\n  startSec: 6.2, endSec: 10.4,\n  prompt: 'solo female vocal, a cappella, soft pop',\n  lyrics: 'corrected line',\n  model: editor.modelName,\n  idempotencyKey: editId,\n});\n// Use only 6.2–10.4 s of job.result.url; keep your own samples elsewhere.",
+      "limitations": [
+        "`replace`: audio outside the range can change too. Use only `startSec`–`endSec` from the result and keep your own samples elsewhere.",
+        "A vocals-only result is not guaranteed; send an isolated vocal stem as the source.",
+        "The selection is never widened for you, and the request never falls back to `music.generate`.",
+        "Have the user confirm that they may modify the recording and the voice in it.",
+        "Result URLs expire in ~30 min; `getJob` re-signs them. Results are deleted after 7 days."
+      ]
+    },
+    {
       "slug": "music-get-job",
       "name": "music.getJob",
       "kind": "Host API method · iframe surface",

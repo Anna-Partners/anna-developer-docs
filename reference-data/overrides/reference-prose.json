@@ -1231,6 +1231,21 @@
         ]
       },
       {
+        "name": "music.edit",
+        "desc": "Submit an **async** job that edits existing audio: `{operation, audioUrl, prompt, lyrics | instrumental:true, startSec?, endSec?, beforeSec?, afterSec?, strength?, seed?, model?, clientTag?, idempotencyKey?}` → the same job object as `music.generate`. `operation`: `'replace'` regenerates `startSec`–`endSec`, `'extend'` adds `beforeSec` / `afterSec`, `'cover'` makes a new take. `audioUrl` must be a PCM WAV in platform storage. Supported models and limits: `capabilities.edit` in `llm.catalog`. Priced by output length; every check runs before the charge and `data.field` names the field to fix. Requires host ≥ 1.1.0-beta.296.",
+        "tags": [
+          {
+            "label": "async job"
+          },
+          {
+            "label": "pre-charge"
+          },
+          {
+            "label": "idempotent"
+          }
+        ]
+      },
+      {
         "name": "music.getJob",
         "desc": "Authoritative job state: `{jobId}` → `{jobId, kind:'music', state, progress:{seq, phase, queuePosition}, request, result?:{url, mimeType, durationSec, lyrics?, seed?, expiresIn}, billedCostCU?, createdAt, deadlineAt}`. On `succeeded`, `result.url` is a presigned R2 GET (~30 min TTL); calling `getJob` again **re-signs** an expired URL. Events are an accelerator — the truth is always here."
       },

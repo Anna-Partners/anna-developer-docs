@@ -494,6 +494,112 @@
       ]
     },
     {
+      "slug": "music-edit",
+      "name": "music/edit",
+      "kind": "Reverse RPC method · Music",
+      "group": "Music · LLM music generation",
+      "since": "protocol v2.0 · media_token (aud executa-media) · matrix ≥ 1.1.0-beta.76 / nexus ≥ 1.1.0-beta.296 (2027-01-02)",
+      "direction": "Plugin → Agent → Nexus `POST /copilot/media/music/edit` → executa_media_gate → app_media_facade.music_edit (origin=executa) → fal queue → R2",
+      "summary": "Submit an async job that edits existing audio (`replace` / `extend` / `cover`). Same fields, limits, billing and errors as the App Host API `music.edit`.",
+      "wire": {
+        "json_rpc_method": "music/edit",
+        "transport": "stdio JSON-RPC 2.0 (line-delimited); Agent → Nexus REST",
+        "nexus_endpoint": "POST /api/v1/copilot/media/music/edit",
+        "default_timeout_s": 120,
+        "context": "Agent injects `params.context = {invoke_id, media_token}` automatically — plugins never fill it."
+      },
+      "signature": "python: media.music_edit(*, operation: str, audio_url: str, prompt: str, lyrics=None, instrumental=None, start_sec=None, end_sec=None, before_sec=None, after_sec=None, strength=None, seed=None, model=None, client_tag=None, idempotency_key=None) -> dict  ·  media.music_edit_await(..., poll_interval_s=5, await_timeout_s=540) -> dict\nnode: media.musicEdit({...}) / musicEditAwait(...)  ·  go: media.Client.MusicEdit / MusicEditAwait",
+      "params": [
+        {
+          "name": "operation",
+          "type": "'replace' | 'extend' | 'cover'",
+          "required": true,
+          "summary": "What to do with the source audio.",
+          "notes": []
+        },
+        {
+          "name": "audioUrl",
+          "type": "string",
+          "required": true,
+          "summary": "Signed URL of a PCM WAV in platform storage (`host/uploadFile` → `download_url`, or `files/download_url`).",
+          "notes": []
+        },
+        {
+          "name": "prompt",
+          "type": "string",
+          "required": true,
+          "summary": "Style description.",
+          "notes": []
+        },
+        {
+          "name": "lyrics / instrumental",
+          "type": "string / boolean",
+          "required": true,
+          "summary": "Exactly one: `lyrics`, or `instrumental: true`.",
+          "notes": []
+        },
+        {
+          "name": "startSec / endSec / beforeSec / afterSec / strength / seed / model / clientTag / idempotencyKey",
+          "type": "various",
+          "required": false,
+          "summary": "Same rules as the App surface `music.edit`. Fields that do not belong to the operation are rejected.",
+          "notes": []
+        }
+      ],
+      "returns": {
+        "type": "{ jobId: 'mjob_…', kind: 'music', state: 'queued', estimatedCostCU, deadlineAt, idempotentReplay }",
+        "desc": "Poll with `music/get_job`, or use the SDK await helper."
+      },
+      "errors": [
+        {
+          "name": "MUSIC_NOT_GRANTED",
+          "code": -32160,
+          "desc": "Executa not installed or disabled by the user (re-enable it under Installed Apps).",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_QUOTA_EXCEEDED",
+          "code": -32169,
+          "desc": "CU pre-charge failed (user plan quota).",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_INVALID_REQUEST",
+          "code": -32162,
+          "desc": "Bad field or unacceptable source audio. `data.field` names the field, `data.allowed` carries the limits. Not charged.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_FEATURE_UNSUPPORTED",
+          "code": -32165,
+          "desc": "The model does not support this operation. `data = {feature:'audioEdit', operation, model, alternatives}`. Not charged.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_MODEL_UNAVAILABLE",
+          "code": -32163,
+          "desc": "The `model` hint does not exist.",
+          "retryable": false
+        },
+        {
+          "name": "MUSIC_PROVIDER_ERROR",
+          "code": -32161,
+          "desc": "Storage was unavailable (nothing charged) or the provider refused the job (hold refunded).",
+          "retryable": true
+        }
+      ],
+      "billing": {
+        "request_type": "EXECUTA_MUSIC_GEN",
+        "model": "pre-charge → settle / refund; `cuPerSecond` × output length, rounded up to a whole second"
+      },
+      "example": "# python executa_sdk\nview = await media.music_edit_await(\n    operation=\"replace\",\n    audio_url=uploaded[\"download_url\"],\n    start_sec=6.2,\n    end_sec=10.4,\n    prompt=\"solo female vocal, a cappella, soft pop\",\n    lyrics=\"corrected line\",\n    idempotency_key=f\"edit-{edit_id}\",\n)\nurl = view[\"result\"][\"url\"]        # ~30 min TTL — save the audio for the App page",
+      "limitations": [
+        "`replace`: audio outside the range can change too. Use only `startSec`–`endSec` from the result and keep your own samples elsewhere.",
+        "The App page cannot see this job through `anna.music.getJob`: wait for the result in the plugin and save the audio.",
+        "No push events on the plugin side — poll `music/get_job`."
+      ]
+    },
+    {
       "slug": "music-get-job",
       "name": "music/get_job",
       "kind": "Reverse RPC method · Music",

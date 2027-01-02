@@ -2,13 +2,14 @@
 # video.* / audio.speak / audio.transcribe / llm.catalog and the media_job
 # event ship in @anna-ai/app-schema >= 0.26.0 (0.27.0 adds the
 # llm.audio.transcribe capability for the Executa side; 0.28.0 adds music.*;
-# 0.29.0 adds the image job + resign surface).
+# 0.29.0 adds the image job + resign surface; 0.44.0 adds music.edit).
 host_api_methods:
   - video.generate
   - video.getJob
   - video.cancelJob
   - video.listJobs
   - music.generate
+  - music.edit
   - music.getJob
   - music.cancelJob
   - music.listJobs
